@@ -8,6 +8,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { blockWeek, restFor, suggestion, targetFor, weekRule, workingSets } from '@/domain/plan';
 import { SESSIONS, type SessionKey, type Slot } from '@/domain/program';
 import { newId, type SetRow, type WorkoutRow } from '@/store/db';
+import { syncWorkouts } from '@/store/api';
 import { lastPerformance } from '@/store/history';
 import { C, R, S, T } from '@/ui/theme';
 
@@ -108,7 +109,12 @@ export default function SessionScreen() {
   const finish = async () => {
     if (!workoutId) return router.back();
     await db.runAsync('UPDATE workout SET finished_at = ? WHERE id = ?', localStamp(), workoutId);
-    Alert.alert('Session saved', `${sets.length} sets logged. Good work.`, [{ text: 'OK', onPress: () => router.back() }]);
+    let synced = 'saved on the phone; it will sync later';
+    try {
+      await syncWorkouts(db);
+      synced = 'synced to the server';
+    } catch {}
+    Alert.alert('Session saved', `${sets.length} sets logged, ${synced}. Good work.`, [{ text: 'OK', onPress: () => router.back() }]);
   };
 
   return (

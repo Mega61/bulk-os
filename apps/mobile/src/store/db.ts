@@ -32,6 +32,12 @@ export async function migrate(db: SQLiteDatabase) {
       PRAGMA user_version = 1;
     `);
   }
+  if (v < 2) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      PRAGMA user_version = 2;
+    `);
+  }
 }
 
 export type WorkoutRow = {
