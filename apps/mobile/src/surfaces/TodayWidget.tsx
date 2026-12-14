@@ -10,7 +10,7 @@ const TodayWidget = (props: TodayWidgetProps) => {
   return (
     <Column
       verticalArrangement={{ spacedBy: 4 }}
-      modifiers={[fillMaxSize(), background('#0E0F12'), cornerRadius(20), padding(16, 14, 16, 14), openURL(props.url)]}>
+      modifiers={[fillMaxSize(), background('#121316'), cornerRadius(20), padding(16, 14, 16, 14), openURL(props.url)]}>
       <Text color={props.active ? '#C8F25A' : '#9AA0AB'} style={{ fontSize: 12, fontWeight: '700' }}>
         {props.active ? 'TRAINING NOW' : 'BULK-OS'}
       </Text>

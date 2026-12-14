@@ -14,7 +14,7 @@ import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { nextSet, plannedLabel } from '@/surfaces/next';
 import { cancelRestEnd, refreshSurfaces, scheduleRestEnd } from '@/surfaces/notify';
-import { C, R, S, T } from '@/ui/theme';
+import { C, F, R, S, T } from '@/ui/theme';
 
 type Last = Awaited<ReturnType<typeof lastPerformance>>;
 
@@ -354,7 +354,7 @@ function SlotCard({
         <Text style={[T.small, { width: 34 }]}>RIR</Text>
         {[0, 1, 2, 3, 4, 5].map((n) => (
           <Pressable key={n} onPress={() => setRir(rir === n ? null : n)} style={[styles.rirChip, rir === n && styles.rirOn]}>
-            <Text style={[T.body, { fontWeight: '700' }, rir === n && { color: C.accentInk }]}>{n === 5 ? '5+' : n}</Text>
+            <Text style={[T.body, { fontFamily: F.bold }, rir === n && { color: C.accentInk }]}>{n === 5 ? '5+' : n}</Text>
           </Pressable>
         ))}
       </View>
@@ -490,14 +490,14 @@ const styles = StyleSheet.create({
   entry: { flexDirection: 'row', gap: S.md, marginTop: S.md },
   stepper: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface2, borderRadius: R.md, borderWidth: 1, borderColor: C.line, paddingVertical: 6 },
   stepBtn: { width: 46, height: 52, alignItems: 'center', justifyContent: 'center' },
-  stepTxt: { color: C.text, fontSize: 28, fontWeight: '600' },
-  stepInput: { color: C.text, fontSize: 26, fontWeight: '800', textAlign: 'center', minWidth: 60, padding: 0 },
+  stepTxt: { color: C.text, fontSize: 28, fontFamily: F.semibold },
+  stepInput: { color: C.text, fontSize: 26, fontFamily: F.display, textAlign: 'center', minWidth: 60, padding: 0 },
   input: {
     backgroundColor: C.surface2,
     borderRadius: R.md,
     color: C.text,
     fontSize: 24,
-    fontWeight: '700',
+    fontFamily: F.bold,
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderWidth: 1,
@@ -508,13 +508,13 @@ const styles = StyleSheet.create({
   rirOn: { backgroundColor: C.accent, borderColor: C.accent },
   save: { marginTop: S.md, backgroundColor: C.accent, borderRadius: R.md, paddingVertical: 18, alignItems: 'center' },
   saveExtra: { backgroundColor: C.surface2, paddingVertical: 12 },
-  saveText: { color: C.accentInk, fontSize: 18, fontWeight: '800' },
+  saveText: { color: C.accentInk, fontSize: 18, fontFamily: F.display },
   altRow: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
   altChip: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: R.sm, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.line },
   footRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: S.md },
   smallBtn: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: R.sm, borderWidth: 1, borderColor: C.line },
   finish: { marginTop: S.xl, borderRadius: R.md, paddingVertical: 18, alignItems: 'center', borderWidth: 1, borderColor: C.done },
-  finishText: { color: C.done, fontSize: 17, fontWeight: '800' },
+  finishText: { color: C.done, fontSize: 17, fontFamily: F.display },
   restBar: {
     position: 'absolute',
     left: S.lg,
