@@ -139,7 +139,9 @@ export function Stepper({
   onChange,
   onStep,
   keyboard,
+  onLabelPress,
 }: {
+  onLabelPress?: () => void;
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -162,7 +164,14 @@ export function Stepper({
           placeholderTextColor={C.faint}
           accessibilityLabel={label}
         />
-        <Text style={T.caption}>{label}</Text>
+        {onLabelPress ? (
+          <Pressable onPress={onLabelPress} hitSlop={{ top: 8, bottom: 12, left: 16, right: 16 }} style={styles.labelToggle} accessibilityLabel={`Unit ${label}, tap to switch`}>
+            <Text style={[T.label, { color: C.text }]}>{label}</Text>
+            <Icon name="swap-horizontal" size={14} color={C.muted} />
+          </Pressable>
+        ) : (
+          <Text style={T.caption}>{label}</Text>
+        )}
       </View>
       <Pressable style={styles.stepBtn} onPress={() => onStep(1)} android_ripple={{ color: C.lineSoft, borderless: true }} accessibilityLabel={`More ${label}`}>
         <Icon name="plus" size={26} />
@@ -232,6 +241,7 @@ const styles = StyleSheet.create({
   fill: { height: 6, borderRadius: 3 },
   stepper: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface2, borderRadius: R.md, minHeight: 72 },
   stepBtn: { width: 56, height: 72, alignItems: 'center', justifyContent: 'center' },
+  labelToggle: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 8, borderRadius: 6, backgroundColor: C.surface3 },
   stepInput: { color: C.text, fontSize: 30, fontFamily: F.display, textAlign: 'center', minWidth: 64, padding: 0, fontVariant: ['tabular-nums'] },
   rirRow: { flexDirection: 'row', gap: 2 },
   rirSeg: { flex: 1, height: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surface2 },

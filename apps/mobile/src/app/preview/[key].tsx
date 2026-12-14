@@ -113,7 +113,7 @@ export default function Preview() {
               <View key={i} style={styles.row}>
                 {photos[i] ? <Image source={{ uri: photos[i]! }} style={styles.thumb} contentFit="cover" /> : null}
                 <View style={{ flex: 1 }}>
-                  <Text style={T.bodyStrong} numberOfLines={1}>
+                  <Text style={T.bodyStrong} numberOfLines={2}>
                     {nameOf(i)}
                   </Text>
                   <Text style={T.caption} numberOfLines={1}>

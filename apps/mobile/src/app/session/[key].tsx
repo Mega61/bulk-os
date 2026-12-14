@@ -447,7 +447,7 @@ function ActiveCard({
             {name}
           </Text>
           <Text style={[T.bodyStrong, { color: C.muted, marginTop: 2 }]}>
-            Set <Text style={{ color: C.text }}>{Math.min(done + 1, t.sets)}</Text> of {t.sets} · {t.reps} reps
+            Set <Text style={{ color: C.text }}>{Math.min(done + 1, t.sets)}</Text> of {t.sets} · {t.reps} reps · RIR {failureSet ? '0' : t.rir}
           </Text>
         </View>
         <Pressable onPress={() => setMenu(true)} style={styles.moreBtn} accessibilityLabel={`Options for ${name}`}>
@@ -474,6 +474,7 @@ function ActiveCard({
       <View style={styles.entry}>
         <Stepper
           label={unit}
+          onLabelPress={() => onUnit(unit === 'kg' ? 'lb' : 'kg')}
           value={weight}
           onChange={setWeight}
           onStep={(d) => setWeight(String(Math.max(0, Math.round(((Number.isNaN(w) ? 0 : w) + d * step) * 10) / 10)))}
@@ -496,7 +497,7 @@ function ActiveCard({
         style={{ marginTop: S.md }}
         disabled={!valid || saving}
         icon="check-bold"
-        label={valid ? `Log ${w} × ${r}` : 'Set the weight'}
+        label={valid ? `Log ${w} ${unit} × ${r}` : 'Set the weight'}
         onPress={submit}
       />
 
