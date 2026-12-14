@@ -87,7 +87,17 @@ type OpenScaleMeasurement = {
   muscle?: number;
 };
 
+// openScale usernames are free text ("Juan Daza"); anyone whose name contains PERSON feeds the engines.
+function personFor(m: OpenScaleMeasurement) {
+  const name = (m.username || `user${m.userId}`).trim().toLowerCase();
+  return name.includes(PERSON) ? PERSON : name;
+}
+
 async function upsertOpenScale(m: OpenScaleMeasurement) {
+  if (!m?.date || typeof m.weight !== 'number') {
+    console.warn('openscale: skipped measurement without date/weight', JSON.stringify(m).slice(0, 300));
+    return false;
+  }
   await pool.query(
     `INSERT INTO body_weight (measured_at, weight_kg, body_fat_pct, water_pct, muscle_pct, source, source_id, person)
      VALUES ($1,$2,$3,$4,$5,'openscale',$6,$7)
@@ -100,9 +110,10 @@ async function upsertOpenScale(m: OpenScaleMeasurement) {
       m.water ?? null,
       m.muscle ?? null,
       `${m.userId}:${m.id}`,
-      (m.username || `user${m.userId}`).trim().toLowerCase(),
+      personFor(m),
     ],
   );
+  return true;
 }
 
 // openScale sync "Webhook" backend: {event: test|insert|update|delete|clear|<batch>, ...}
