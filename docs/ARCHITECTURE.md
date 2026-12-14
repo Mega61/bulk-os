@@ -1,0 +1,97 @@
+# Architecture
+
+bulk-os is a single-user system for one lifter. It covers three jobs:
+
+1. **Training brain.** It plans mesocycles: weekly volume per muscle, RIR targets, progression and deloads. It works from logged sets, not from guesses.
+2. **Nutrition brain.** It sets calorie and protein targets from the real weight trend (adaptive TDEE) and logs food from photos.
+3. **An Android app** on the phone (Galaxy S26 Ultra) that ties both together.
+
+The research behind these choices is summarized in [decisions/](decisions/).
+
+## System overview
+
+```
+┌──────────────────────── Phone (Android) ────────────────────────┐
+│  apps/mobile  (Expo + React Native)                             │
+│   • Today: targets, next meal, today's session                  │
+│   • Food: snap meal / snap label → review → save                │
+│   • Train: session view, set logging with RIR                   │
+│   • Progress: weight trend, volume per muscle, e1RM             │
+│   • Health Connect reader (steps, sleep, heart rate, weight)    │
+│   • Offline queue (SQLite) → syncs when the server is reachable │
+│                                                                 │
+│  openScale ──(openScale sync webhook)──┐                         │
+└───────────────────────────────────────┼─────────────────────────┘
+                                        │  Tailscale (private network,
+                                        │  nothing exposed to the internet)
+┌───────────────────── Home server (Docker/Portainer) ────────────┐
+│  apps/api  (Hono, TypeScript)                                   │
+│   • REST API + bearer token auth                                │
+│   • Food pipeline: photo → Claude vision → items + grams        │
+│                    → nutrient lookup in code → meal log         │
+│   • Label pipeline: label photo → Claude → product per 100 g    │
+│   • Engines (from packages/shared): training, nutrition         │
+│   • Jobs: nightly trend update, weekly review (Claude, batch)   │
+│                                                                 │
+│  Postgres (existing instance, own schema `bulk_os`)             │
+│  Photo storage (volume, later MinIO)                            │
+│  Metabase (existing): extra dashboards on the same tables       │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+## Repo layout (monorepo, pnpm workspaces)
+
+| Path | What lives there |
+|---|---|
+| `apps/mobile` | Expo app (Expo Router, TypeScript) |
+| `apps/api` | Hono API + jobs; Drizzle ORM migrations |
+| `packages/shared` | Zod schemas, domain types, **training engine**, **nutrition engine**. These are pure functions, unit-tested and usable from both apps. |
+| `scripts/` | One-off importers (Liftoff export, Zepp CSV) |
+| `infra/` | `docker-compose.yml` / Portainer stack for the api |
+| `docs/` | Architecture, roadmap, design, decision records |
+
+## Core domain model (first cut)
+
+- **Food side:**
+  - `product`: packaged foods from label scans, with nutrients per 100 g and an optional barcode.
+  - `food_reference`: generic foods from the ICBF Colombian table, USDA and Open Food Facts.
+  - `meal` → `meal_item`: grams, a product or reference id, the computed nutrients, and how confident the estimate is. The photo is attached to the meal.
+- **Weight:** `body_weight`: one row per reading, with its source (openScale, Zepp import or manual) and a flag for excluded readings.
+- **Training:**
+  - `exercise`, plus a map of which muscles each exercise works (1.0 when trained directly, 0.5 when trained indirectly).
+  - Program structure: `block` (a mesocycle) → `session_template` → `slot`. Each slot has sets, a rep range and the target RIR for each week.
+  - Logged workouts: `workout` → `workout_set` (load, reps, RIR, set type).
+- **Daily signals:** `daily_signal`: steps, sleep and resting heart rate from Health Connect.
+- **Targets and reviews:** `target`: the calorie and macro targets for each date range. `review`: the weekly coach output.
+
+## Engines (packages/shared)
+
+These are deterministic rules. Claude **explains** the decisions in the weekly review; it doesn't make them.
+
+- **Nutrition:** an exponential moving average (EMA) of weight; expenditure = intake − change in stored energy (with smoothing); calorie changes capped at ±150 kcal/week; the protein floor; and the gain-rate band.
+- **Training:**
+  - Fractional sets per muscle per week.
+  - The RIR schedule for each week of the block.
+  - Double progression on load.
+  - A matrix for adding sets: soreness × performance.
+  - Triggers for an early deload.
+  - e1RM via Epley, using reps ≤ 12.
+
+## Food logging pipeline
+
+1. A photo, plus an optional total weight or a note ("frito").
+2. Claude vision returns JSON: the items, grams, cooking method, likely hidden fats and a confidence. Structured outputs keep the JSON valid.
+3. If confidence is low, the app asks **one** clarifying question.
+4. Nutrients are computed **in code** from `product` / `food_reference`. The LLM never makes up calories.
+5. The user corrects the result with sliders, and the correction is saved. Repeated meals become templates.
+
+## Security and privacy
+
+- No personal data in the repo. Exports, photos and `.env` files are gitignored.
+- The API is reachable only over Tailscale, with a bearer token on top.
+- The Claude API key stays on the server and is never put in the app.
+
+## Open decisions
+
+- [ ] Workout logging: build an in-app logger, or log in Hevy and pull through its API. → [decisions/0002](decisions/0002-workout-logging.md)
+- [ ] Is the scale model supported by openScale? If not, fall back to manual daily entry.

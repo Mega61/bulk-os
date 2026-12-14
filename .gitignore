@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.expo/
+*.apk
+*.aab
+.env
+.env.*
+!.env.example
+# personal data never goes in the repo
+data/
+exports/
+photos/
+*.csv
+*.zip
