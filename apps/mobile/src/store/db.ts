@@ -50,6 +50,25 @@ export async function migrate(db: SQLiteDatabase) {
       PRAGMA user_version = 3;
     `);
   }
+  if (v < 4) {
+    await db.execAsync(`
+      ALTER TABLE workout_set ADD COLUMN unit TEXT NOT NULL DEFAULT 'kg';
+      ALTER TABLE workout_set ADD COLUMN weight_in REAL;
+      CREATE TABLE IF NOT EXISTS cardio (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workout_id TEXT,
+        kind TEXT NOT NULL,
+        minutes REAL NOT NULL,
+        speed REAL,
+        incline REAL,
+        level REAL,
+        distance_km REAL,
+        notes TEXT,
+        created_at TEXT NOT NULL
+      );
+      PRAGMA user_version = 4;
+    `);
+  }
 }
 
 export type WorkoutRow = {
@@ -70,6 +89,21 @@ export type SetRow = {
   weight_kg: number;
   reps: number;
   rir: number | null;
+  created_at: string;
+  unit?: 'kg' | 'lb';
+  weight_in?: number | null;
+};
+
+export type CardioRow = {
+  id: number;
+  workout_id: string | null;
+  kind: string;
+  minutes: number;
+  speed: number | null;
+  incline: number | null;
+  level: number | null;
+  distance_km: number | null;
+  notes: string | null;
   created_at: string;
 };
 

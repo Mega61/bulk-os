@@ -8,7 +8,7 @@ import { C, F } from '@/ui/theme';
 
 const theme = {
   ...DarkTheme,
-  colors: { ...DarkTheme.colors, background: C.bg, card: C.bg, text: C.text, border: C.line, primary: C.accent },
+  colors: { ...DarkTheme.colors, background: C.bg, card: C.bg, text: C.text, border: C.lineSoft, primary: C.accent },
 };
 
 export default function RootLayout() {
@@ -21,12 +21,14 @@ export default function RootLayout() {
           screenOptions={{
             headerStyle: { backgroundColor: C.bg },
             headerTintColor: C.text,
-            headerTitleStyle: { fontFamily: F.display, fontSize: 22 },
             headerShadowVisible: false,
+            headerTitleStyle: { fontFamily: F.display, fontSize: 20 },
             contentStyle: { backgroundColor: C.bg },
           }}>
-          <Stack.Screen name="index" options={{ title: 'bulk-os' }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="preview/[key]" options={{ title: 'Preview' }} />
           <Stack.Screen name="session/[key]" options={{ title: 'Session' }} />
+          <Stack.Screen name="summary/[id]" options={{ title: 'Summary', headerBackVisible: false }} />
         </Stack>
       </ThemeProvider>
     </SQLiteProvider>

@@ -119,3 +119,22 @@ export function plannedSet(
   const best = Math.max(...working.map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0)));
   return { weight: roundLoad(best / (1 + (reps + rir) / 30)), reps, rir };
 }
+
+// ---------- session-level estimates (preview) ----------
+
+/** Rough minutes: 45 s per working set + its rest, 1 min per exercise change, 5 min warm-up. */
+export function estimateMinutes(slots: Slot[], week: number) {
+  let s = 300;
+  for (const slot of slots) {
+    const t = targetFor(slot, week);
+    s += t.sets * (45 + restFor(slot)) + 60;
+  }
+  return Math.round(s / 60 / 5) * 5;
+}
+
+/** Direct sets per muscle for a list of (exercise, sets). */
+export function setsPerMuscle(items: { exercise: string; sets: number }[], primary: Record<string, string[]>) {
+  const out = new Map<string, number>();
+  for (const it of items) for (const m of primary[it.exercise] ?? []) out.set(m, (out.get(m) ?? 0) + it.sets);
+  return [...out.entries()].sort((a, b) => b[1] - a[1]);
+}

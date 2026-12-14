@@ -1,0 +1,144 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { e1rm, targetFor, workingSets } from '@/domain/plan';
+import { cardioLabel } from '@/domain/cardio';
+import { SESSIONS, type SessionKey } from '@/domain/program';
+import { showKg } from '@/domain/units';
+import type { CardioRow, SetRow, WorkoutRow } from '@/store/db';
+import { lastPerformance } from '@/store/history';
+import { CARDIO, type CardioKind } from '@/domain/cardio';
+import { fmtDayLong } from '@/ui/format';
+import { Button, Card, Icon, Tally } from '@/ui/kit';
+import { C, S, T } from '@/ui/theme';
+
+type Line = { slot: number; exercise: string; sets: SetRow[]; target: number; best: number; prev: number | null };
+
+function minutesBetween(a: string, b: string) {
+  return Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 60000));
+}
+
+export default function Summary() {
+  const db = useSQLiteContext();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [w, setW] = useState<WorkoutRow | null>(null);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [cardio, setCardio] = useState<CardioRow[]>([]);
+
+  useEffect(() => {
+    (async () => {
+      const wk = await db.getFirstAsync<WorkoutRow>('SELECT * FROM workout WHERE id = ?', id);
+      if (!wk) return;
+      setW(wk);
+      const session = SESSIONS[wk.session_key as SessionKey];
+      const rows = await db.getAllAsync<SetRow>('SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index', id);
+      const out: Line[] = [];
+      for (let i = 0; i < session.slots.length; i++) {
+        const sets = rows.filter((r) => r.slot_index === i);
+        const exercise = sets[0]?.exercise ?? session.slots[i].exercise;
+        const best = Math.max(0, ...sets.map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0)));
+        const last = await lastPerformance(db, exercise, id);
+        const prevSets = last ? workingSets(last.sets) : [];
+        const prev = prevSets.length ? Math.max(...prevSets.map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0))) : null;
+        out.push({ slot: i, exercise, sets, target: targetFor(session.slots[i], wk.block_week).sets, best, prev });
+      }
+      setLines(out);
+      setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', id));
+    })();
+  }, [db, id]);
+
+  if (!w) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
+
+  const session = SESSIONS[w.session_key as SessionKey];
+  const done = lines.reduce((n, l) => n + l.sets.length, 0);
+  const planned = lines.reduce((n, l) => n + l.target, 0);
+  const volume = lines.reduce((v, l) => v + l.sets.reduce((a, s) => a + s.weight_kg * s.reps, 0), 0);
+  const minutes = w.finished_at ? minutesBetween(w.started_at, w.finished_at) : null;
+  const ups = lines.filter((l) => l.sets.length && l.prev !== null && l.best > l.prev * 1.005).length;
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Stack.Screen options={{ title: `${session.name} · week ${w.block_week}` }} />
+      <ScrollView contentContainerStyle={styles.page}>
+        <Text style={T.display}>{done === planned ? 'Session done' : `${done} of ${planned} sets`}</Text>
+        <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>
+          {fmtDayLong(w.started_at)}
+          {minutes ? ` · ${minutes} min` : ''} · {Math.round(volume).toLocaleString('en-US')} kg moved
+        </Text>
+        {ups > 0 ? (
+          <View style={styles.banner}>
+            <Icon name="trending-up" color={C.done} />
+            <Text style={T.bodyStrong}>
+              Stronger on {ups} exercise{ups > 1 ? 's' : ''} than last time
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={{ marginTop: S.lg, gap: S.sm }}>
+          {lines.filter((l) => l.sets.length).map((l) => {
+            const delta = l.prev && l.best ? Math.round(((l.best - l.prev) / l.prev) * 100) : null;
+            return (
+              <Card key={l.slot} style={{ padding: S.md }}>
+                <View style={styles.rowBetween}>
+                  <Text style={[T.bodyStrong, { flex: 1 }]} numberOfLines={1}>
+                    {l.exercise}
+                  </Text>
+                  <Tally done={l.sets.length} total={l.target} size="sm" />
+                </View>
+                {l.sets.length ? (
+                  <View style={[styles.rowBetween, { marginTop: 6 }]}>
+                    <Text style={[T.label, { color: C.text, flex: 1 }]} numberOfLines={2}>
+                      {l.sets.map((s) => `${s.unit === 'lb' && s.weight_in != null ? `${s.weight_in}lb` : showKg(s.weight_kg, 'kg')}×${s.reps}${s.rir !== null ? `@${s.rir}` : ''}`).join('   ')}
+                    </Text>
+                    {delta !== null ? (
+                      <Text style={[T.label, { color: delta > 0 ? C.done : delta < 0 ? C.warn : C.muted }]}>
+                        e1RM {delta > 0 ? '+' : ''}
+                        {delta}%
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : (
+                  <Text style={[T.caption, { marginTop: 6 }]}>Skipped</Text>
+                )}
+              </Card>
+            );
+          })}
+        </View>
+        {cardio.map((c) => (
+          <Card key={c.id} style={{ padding: S.md, marginTop: S.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.sm }}>
+              <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
+              <Text style={T.bodyStrong}>{cardioLabel(c)}</Text>
+            </View>
+          </Card>
+        ))}
+        {lines.some((l) => !l.sets.length) ? (
+          <Text style={[T.body, { color: C.muted, marginTop: S.md }]}>
+            Skipped: {lines.filter((l) => !l.sets.length).map((l) => l.exercise).join(' · ')}
+          </Text>
+        ) : null}
+        <Text style={[T.caption, { marginTop: S.md }]}>
+          e1RM compares today&apos;s best set with your last session on that exercise (reps + RIR, Epley).
+        </Text>
+        <Button label="Done" size="lg" style={{ marginTop: S.xl }} onPress={() => router.replace('/')} />
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { padding: S.lg, paddingBottom: S.xxl },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: S.md },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.sm,
+    marginTop: S.lg,
+    backgroundColor: C.surface2,
+    borderRadius: 12,
+    paddingHorizontal: S.md,
+    minHeight: 48,
+  },
+});

@@ -15,3 +15,6 @@ photos/
 
 # personal "last time" data generated from exports
 apps/mobile/src/private/
+
+# design review captures
+apps/mobile/.impeccable/review/
