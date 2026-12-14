@@ -68,10 +68,9 @@ export async function scheduleReminders() {
         title: `${SESSIONS[key].name} today 💪`,
         body: 'Tap to start: your sets and loads are ready.',
         data: { url: `bulkos://session/${key}` },
-        ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
       },
       // expo weekday: 1 = Sunday … 7 = Saturday
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday: day + 1, ...TRAIN_TIME },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday: day + 1, ...TRAIN_TIME, channelId: 'reminders' },
     });
   }
   await Notifications.scheduleNotificationAsync({
@@ -79,9 +78,8 @@ export async function scheduleReminders() {
     content: {
       title: 'Weigh in ⚖️',
       body: 'Bathroom first, then the scale with openScale open.',
-      ...(Platform.OS === 'android' ? { channelId: 'reminders' } : {}),
     },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, ...WEIGH_TIME },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, ...WEIGH_TIME, channelId: 'reminders' },
   });
 }
 
@@ -93,9 +91,8 @@ export async function scheduleRestEnd(seconds: number, nextLabel: string) {
     content: {
       title: 'Rest over: next set',
       body: nextLabel,
-      ...(Platform.OS === 'android' ? { channelId: 'rest' } : {}),
     },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.max(1, seconds) },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: Math.max(1, seconds), channelId: 'rest' },
   });
 }
 
@@ -122,9 +119,8 @@ export async function refreshSurfaces(db: SQLiteDatabase) {
         sticky: true,
         autoDismiss: false,
         data: { url: s.url },
-        ...(Platform.OS === 'android' ? { channelId: 'workout' } : {}),
       },
-      trigger: null,
+      trigger: { channelId: 'workout' },
     });
   } else {
     await Notifications.dismissNotificationAsync(WORKOUT_ID);

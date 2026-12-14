@@ -6,7 +6,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { blockWeek, plannedSet, restFor, suggestion, targetFor, weekRule, workingSets } from '@/domain/plan';
+import { blockWeek, plannedSet, restFor, targetFor, weekRule, workingSets } from '@/domain/plan';
 import { SESSIONS, type SessionKey, type Slot } from '@/domain/program';
 import { setMeta, syncWorkouts } from '@/store/api';
 import { newId, type SetRow, type WorkoutRow } from '@/store/db';
@@ -320,7 +320,9 @@ function SlotCard({
           Last ({last.date}): {lastWorking.map((s) => `${s.weight_kg}×${s.reps}`).join(', ')}
         </Text>
       ) : null}
-      {!complete && done === 0 ? <Text style={[T.small, { color: C.faint, marginTop: 2 }]}>{suggestion(slot, last?.sets)}</Text> : null}
+      {!complete && done === 0 && plan.weight !== null ? (
+        <Text style={[T.small, { color: C.faint, marginTop: 2 }]}>Today: {plannedLabel(plan)} (from your best recent set)</Text>
+      ) : null}
 
       {logged.map((s) => (
         <Pressable key={s.id} onLongPress={() => onDelete(s)} style={styles.loggedRow}>
