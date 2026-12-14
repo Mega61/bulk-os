@@ -21,7 +21,7 @@
       "package": "com.mega61.bulkos"
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -50,6 +50,29 @@
           "cameraPermission": "bulk-os uses the camera to photograph your gym's machines and your food.",
           "photosPermission": false,
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#C8F25A"
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "Today",
+              "displayName": "bulk-os: Today",
+              "description": "Today's session or your next set. Tap to open.",
+              "android": {
+                "targetCellWidth": 4,
+                "targetCellHeight": 2
+              }
+            }
+          ]
         }
       ]
     ],

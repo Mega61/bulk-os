@@ -3,6 +3,7 @@ import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 
 import { DB_NAME, migrate } from '@/store/db';
+import { Surfaces } from '@/surfaces/Surfaces';
 import { C } from '@/ui/theme';
 
 const theme = {
@@ -14,6 +15,7 @@ export default function RootLayout() {
   return (
     <SQLiteProvider databaseName={DB_NAME} onInit={migrate}>
       <ThemeProvider value={theme}>
+        <Surfaces />
         <StatusBar style="light" />
         <Stack
           screenOptions={{

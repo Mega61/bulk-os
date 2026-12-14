@@ -7,7 +7,7 @@ type LastSets = { date: string; sets: { weight_kg: number; reps: number; rir?: n
 // Generated from the Liftoff export by scripts/build-last-performance.py (gitignored).
 const liftoff: Record<string, LastSets> = require('../private/last.json');
 
-/** Most recent performance for an exercise: this app's log first, then Liftoff history. */
+/** Most recent performance for an exercise from a finished session: this app's log first, then Liftoff history. */
 export async function lastPerformance(
   db: SQLiteDatabase,
   exercise: string,
@@ -15,7 +15,7 @@ export async function lastPerformance(
 ): Promise<LastSets | undefined> {
   const latest = await db.getFirstAsync<{ workout_id: string; started_at: string }>(
     `SELECT s.workout_id, w.started_at FROM workout_set s JOIN workout w ON w.id = s.workout_id
-     WHERE s.exercise = ? AND s.workout_id != ? ORDER BY w.started_at DESC LIMIT 1`,
+     WHERE s.exercise = ? AND s.workout_id != ? AND w.finished_at IS NOT NULL ORDER BY w.started_at DESC LIMIT 1`,
     exercise,
     excludeWorkoutId ?? '',
   );
