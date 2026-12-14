@@ -1,0 +1,479 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T18:04:42-05:00",
+  "title": "Design System: bulk-os",
+  "extensions": {
+    "colorMeta": {
+      "tally-lime": {
+        "role": "primary",
+        "displayName": "Tally Lime",
+        "canonical": "#C8F25A",
+        "oklch": "oklch(90.3% 0.182 123.2)",
+        "tonalRamp": [
+          "#041000",
+          "#182D00",
+          "#324D00",
+          "#4F6F00",
+          "#6F9100",
+          "#92B529",
+          "#B6D962",
+          "#DDFE93"
+        ]
+      },
+      "lime-ink": {
+        "role": "primary",
+        "displayName": "Lime Ink",
+        "canonical": "#0C0F18",
+        "oklch": "oklch(17.0% 0.020 270.0)",
+        "tonalRamp": [
+          "#090B12",
+          "#22252D",
+          "#3E424C",
+          "#5D616C",
+          "#7E828E",
+          "#A1A5B0",
+          "#C5C9D4",
+          "#EAEEF9"
+        ]
+      },
+      "iron": {
+        "role": "neutral",
+        "displayName": "Iron",
+        "canonical": "#121316",
+        "oklch": "oklch(18.7% 0.006 271.1)",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#242528",
+          "#414245",
+          "#606165",
+          "#818286",
+          "#A4A5A9",
+          "#C8C9CD",
+          "#EDEEF2"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Slate Surface",
+        "canonical": "#181B26",
+        "oklch": "oklch(22.4% 0.022 272.7)",
+        "tonalRamp": [
+          "#090B12",
+          "#22252E",
+          "#3E424D",
+          "#5D616E",
+          "#7E828F",
+          "#A1A5B2",
+          "#C5C9D5",
+          "#EAEEFA"
+        ]
+      },
+      "surface-raised": {
+        "role": "neutral",
+        "displayName": "Raised Slate",
+        "canonical": "#222632",
+        "oklch": "oklch(27.0% 0.023 270.4)",
+        "tonalRamp": [
+          "#080B13",
+          "#21252F",
+          "#3E424D",
+          "#5C616E",
+          "#7D8290",
+          "#A0A5B3",
+          "#C4C9D6",
+          "#EAEEFB"
+        ]
+      },
+      "surface-high": {
+        "role": "neutral",
+        "displayName": "High Slate",
+        "canonical": "#272B36",
+        "oklch": "oklch(29.0% 0.021 269.4)",
+        "tonalRamp": [
+          "#080B12",
+          "#22252E",
+          "#3E424C",
+          "#5C616D",
+          "#7D828F",
+          "#A0A5B1",
+          "#C4C9D5",
+          "#EAEEFA"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#3D414D",
+        "oklch": "oklch(37.6% 0.021 270.8)",
+        "tonalRamp": [
+          "#090B12",
+          "#22252E",
+          "#3E424C",
+          "#5D616D",
+          "#7E828F",
+          "#A0A5B1",
+          "#C5C9D5",
+          "#EAEEFA"
+        ]
+      },
+      "line-soft": {
+        "role": "neutral",
+        "displayName": "Soft Line",
+        "canonical": "#2C303B",
+        "oklch": "oklch(31.0% 0.021 269.5)",
+        "tonalRamp": [
+          "#090B12",
+          "#22252E",
+          "#3E424C",
+          "#5D616D",
+          "#7D828F",
+          "#A0A5B1",
+          "#C4C9D5",
+          "#EAEEF9"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Bone Text",
+        "canonical": "#F2F3F5",
+        "oklch": "oklch(96.4% 0.003 264.5)",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#242526",
+          "#414243",
+          "#606163",
+          "#818284",
+          "#A4A5A7",
+          "#C8C9CB",
+          "#EEEEF0"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#9EA1AA",
+        "oklch": "oklch(70.9% 0.013 271.2)",
+        "tonalRamp": [
+          "#090B10",
+          "#23252B",
+          "#3F4249",
+          "#5E6169",
+          "#7F828A",
+          "#A2A5AD",
+          "#C6C9D1",
+          "#ECEEF6"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint",
+        "canonical": "#6F737E",
+        "oklch": "oklch(55.6% 0.018 269.8)",
+        "tonalRamp": [
+          "#090B11",
+          "#22252C",
+          "#3F424B",
+          "#5D616B",
+          "#7E828D",
+          "#A1A5AF",
+          "#C5C9D3",
+          "#EBEEF8"
+        ]
+      },
+      "set-done": {
+        "role": "status",
+        "displayName": "Set Done",
+        "canonical": "#3FC6A0",
+        "oklch": "oklch(74.4% 0.128 170.2)",
+        "tonalRamp": [
+          "#001505",
+          "#00331D",
+          "#005439",
+          "#007756",
+          "#009A77",
+          "#4ABC9A",
+          "#7CE0BF",
+          "#AAFFE5"
+        ]
+      },
+      "warn": {
+        "role": "status",
+        "displayName": "Warn",
+        "canonical": "#E59B37",
+        "oklch": "oklch(74.6% 0.141 69.9)",
+        "tonalRamp": [
+          "#240000",
+          "#461200",
+          "#6A3000",
+          "#914F00",
+          "#B57100",
+          "#D79641",
+          "#FABB71",
+          "#FFE29E"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "#FE8477",
+        "oklch": "oklch(74.7% 0.151 27.5)",
+        "tonalRamp": [
+          "#2C0000",
+          "#520000",
+          "#7A1613",
+          "#A4372F",
+          "#CB5A50",
+          "#EE8175",
+          "#FFA99C",
+          "#FFD1C4"
+        ]
+      },
+      "scrim": {
+        "role": "neutral",
+        "displayName": "Scrim",
+        "canonical": "#000000A6",
+        "oklch": "oklch(0.0% 0.000 0.0)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The one big fact per screen: session name, Session done, trend weight."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Screen openers and the active exercise name."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section, card and sheet titles; nav headers at 20-22."
+      },
+      "number-input": {
+        "displayName": "Number Input",
+        "purpose": "Stepper values (weight, reps, cardio fields)."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "All button labels; button-lg at 20 for 64 dp buttons."
+      },
+      "button-lg": {
+        "displayName": "Button Large",
+        "purpose": "Labels on 64 dp full-width buttons."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Explanations and row text."
+      },
+      "body-strong": {
+        "displayName": "Body Strong",
+        "purpose": "Exercise names in rows, sheet row labels."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Muted metadata and counters, sentence case."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Sub-lines, unit captions, footnotes."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "sheet-slide",
+        "value": "Modal animationType: slide",
+        "purpose": "Every bottom sheet slides up from the bottom edge."
+      },
+      {
+        "name": "ripple",
+        "value": "android_ripple #2C303B (#0000001A on lime)",
+        "purpose": "Press feedback on all pressables."
+      },
+      {
+        "name": "pressed",
+        "value": "opacity 0.85",
+        "purpose": "Pressed state on buttons and cards; disabled is 0.4."
+      },
+      {
+        "name": "haptics",
+        "value": "impact Medium on log, success at rest end and cardio save, error on invalid log",
+        "purpose": "Feedback the lifter feels without looking."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "single column; reference 1080x2400 px (~412 dp wide)"
+      }
+    ],
+    "platform": {
+      "os": "android",
+      "scheme": "dark-first",
+      "fonts": "Archivo-Display (wght 800, wdth 72), Archivo-Regular/SemiBold/Bold embedded via expo-font"
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button (log)",
+      "kind": "button",
+      "refersTo": "button-primary-lg",
+      "description": "The one forward action: log the set, start, save, confirm. Full width, 64 dp.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M9 20.42 2.79 14.21l2.83-2.83L9 14.77l9.88-9.89 2.83 2.83z\"/></svg>Log 25 kg × 10</button>",
+      "css": ".ds-btn-primary{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:64px;padding:0 16px;border:none;border-radius:16px;background:#C8F25A;color:#0C0F18;font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:20px;letter-spacing:.2px;transition:opacity .15s}.ds-btn-primary:hover{opacity:.92}.ds-btn-primary:active{opacity:.85}.ds-btn-primary:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}.ds-btn-primary:disabled{opacity:.4}"
+    },
+    {
+      "name": "Tonal Button",
+      "kind": "button",
+      "refersTo": "button-tonal",
+      "description": "Secondary in-page action (Add cardio, Sync now, Retake).",
+      "html": "<button class=\"ds-btn-tonal\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z\"/></svg>Add cardio</button>",
+      "css": ".ds-btn-tonal{display:inline-flex;align-items:center;gap:8px;min-height:52px;padding:0 16px;border:none;border-radius:12px;background:#272B36;color:#F2F3F5;font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:17px;letter-spacing:.2px;transition:background .15s}.ds-btn-tonal:hover{background:#2C303B}.ds-btn-tonal:active{opacity:.85}.ds-btn-tonal:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Cancel, Done in sheets, Finish session before all sets are done.",
+      "html": "<button class=\"ds-btn-outline\">Cancel</button>",
+      "css": ".ds-btn-outline{display:inline-flex;align-items:center;justify-content:center;min-height:64px;width:100%;padding:0 16px;border:1px solid #3D414D;border-radius:16px;background:transparent;color:#F2F3F5;font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:20px;letter-spacing:.2px;transition:background .15s}.ds-btn-outline:hover{background:#181B26}.ds-btn-outline:active{opacity:.85}.ds-btn-outline:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}"
+    },
+    {
+      "name": "Chips",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Choice chips; selected is a Bone Text fill with Lime Ink, never lime.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-chip-on\">Stairmaster</button><button class=\"ds-chip\">Treadmill</button><button class=\"ds-chip\">Bike</button></div>",
+      "css": ".ds-chips{display:flex;flex-wrap:wrap;gap:8px}.ds-chip{min-height:48px;padding:0 12px;border:1px solid #3D414D;border-radius:8px;background:transparent;color:#F2F3F5;font-family:'Archivo',sans-serif;font-weight:600;font-size:13px;transition:background .15s}.ds-chip:hover{background:#181B26}.ds-chip:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}.ds-chip-on,.ds-chip-on:hover{background:#F2F3F5;border-color:#F2F3F5;color:#0C0F18}"
+    },
+    {
+      "name": "Stepper",
+      "kind": "input",
+      "refersTo": "stepper",
+      "description": "72 dp weight/reps well with − / + zones and a condensed numeral.",
+      "html": "<div class=\"ds-stepper\"><button class=\"ds-step\" aria-label=\"Less\">−</button><div class=\"ds-step-val\"><input value=\"25\" aria-label=\"kg\"><span>kg ⇄</span></div><button class=\"ds-step\" aria-label=\"More\">+</button></div>",
+      "css": ".ds-stepper{display:flex;align-items:center;min-height:72px;max-width:300px;background:#222632;border-radius:12px}.ds-step{width:56px;height:72px;border:none;background:transparent;color:#F2F3F5;font-size:28px;cursor:pointer;border-radius:12px}.ds-step:hover{background:#272B36}.ds-step:focus-visible{outline:2px solid #F2F3F5}.ds-step-val{flex:1;display:flex;flex-direction:column;align-items:center}.ds-step-val input{width:80px;background:transparent;border:none;text-align:center;color:#F2F3F5;font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:30px}.ds-step-val input:focus-visible{outline:none;border-bottom:1px solid #3D414D}.ds-step-val span{font-family:'Archivo',sans-serif;font-weight:600;font-size:13px;color:#F2F3F5;background:#272B36;border-radius:6px;padding:0 8px}"
+    },
+    {
+      "name": "RIR Picker",
+      "kind": "custom",
+      "refersTo": "rir-segment",
+      "description": "Six joined 52 dp segments; selected is neutral Bone Text fill.",
+      "html": "<div class=\"ds-rir\"><span class=\"ds-rir-l\">RIR</span><button>0</button><button>1</button><button class=\"on\">2</button><button>3</button><button>4</button><button>5+</button></div>",
+      "css": ".ds-rir{display:flex;gap:2px;align-items:center;max-width:380px}.ds-rir-l{width:44px;font-family:'Archivo',sans-serif;font-weight:600;font-size:13px;color:#9EA1AA}.ds-rir button{flex:1;height:52px;border:none;background:#222632;color:#F2F3F5;font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:18px;cursor:pointer}.ds-rir button:nth-of-type(1){border-radius:12px 0 0 12px}.ds-rir button:last-child{border-radius:0 12px 12px 0}.ds-rir button:hover{background:#272B36}.ds-rir button:focus-visible{outline:2px solid #F2F3F5;outline-offset:-2px}.ds-rir button.on{background:#F2F3F5;color:#0C0F18}"
+    },
+    {
+      "name": "Active Exercise Card",
+      "kind": "card",
+      "refersTo": "active-exercise-card",
+      "description": "The one open card in the session stack, with the full-bleed 4 dp lime top rail and tally.",
+      "html": "<div class=\"ds-active\"><div class=\"ds-rail\"></div><div class=\"ds-ah\">Bayesian Curl</div><div class=\"ds-as\">Set <b>2</b> of 3 · 10–12 reps · RIR 2–3</div><div class=\"ds-tally\"><i class=\"d\"></i><i></i><i></i></div></div>",
+      "css": ".ds-active{background:#181B26;border:1px solid #3D414D;border-radius:16px;overflow:hidden;padding:0 16px 16px;max-width:380px}.ds-rail{height:4px;background:#C8F25A;margin:0 -16px 16px}.ds-ah{font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:28px;line-height:32px;color:#F2F3F5}.ds-as{font-family:'Archivo',sans-serif;font-weight:600;font-size:15px;color:#9EA1AA;margin-top:2px}.ds-as b{color:#F2F3F5}.ds-tally{display:flex;gap:4px;margin-top:12px}.ds-tally i{width:5px;height:20px;border-radius:2px;border:1.5px solid #3D414D;box-sizing:border-box}.ds-tally i.d{background:#F2F3F5;border:none}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Default flat container: Slate Surface, 16 dp radius, Soft Line border.",
+      "html": "<div class=\"ds-card\" tabindex=\"0\"><div class=\"ds-ct\">2,700 kcal · 118 g protein</div><div class=\"ds-cl\">30 g protein × 4 meals</div><div class=\"ds-track\"><div class=\"ds-fill\"></div></div></div>",
+      "css": ".ds-card{background:#181B26;border:1px solid #2C303B;border-radius:16px;padding:16px;max-width:380px;transition:opacity .15s}.ds-card:hover{border-color:#3D414D}.ds-card:active{opacity:.85}.ds-card:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}.ds-ct{font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:20px;line-height:24px;color:#F2F3F5}.ds-cl{font-family:'Archivo',sans-serif;font-weight:600;font-size:13px;color:#9EA1AA;margin-top:4px}.ds-track{height:6px;border-radius:3px;background:#272B36;margin-top:12px;overflow:hidden}.ds-fill{width:40%;height:6px;background:#C8F25A;border-radius:3px}"
+    },
+    {
+      "name": "Bottom Sheet",
+      "kind": "custom",
+      "refersTo": "bottom-sheet",
+      "description": "Replaces every system dialog: handle, title, stacked full-width actions over a 65% scrim.",
+      "html": "<div class=\"ds-scrim\"><div class=\"ds-sheet\"><div class=\"ds-handle\"></div><div class=\"ds-st\">Finish early?</div><p>4 planned sets left. What you logged is saved either way.</p><button class=\"ds-sp\">Finish session</button><button class=\"ds-so\">Keep training</button></div></div>",
+      "css": ".ds-scrim{background:#000000A6;padding-top:48px;display:flex;align-items:flex-end;max-width:400px}.ds-sheet{background:#181B26;border-radius:24px 24px 0 0;padding:12px 24px 48px;width:100%}.ds-handle{width:36px;height:4px;border-radius:2px;background:#3D414D;margin:0 auto 16px}.ds-st{font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:20px;color:#F2F3F5}.ds-sheet p{font-family:'Archivo',sans-serif;font-size:15px;color:#9EA1AA;margin:8px 0 24px}.ds-sp,.ds-so{display:block;width:100%;min-height:64px;border-radius:16px;font-family:'Archivo',sans-serif;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums;font-size:20px;margin-top:8px;cursor:pointer}.ds-sp{background:#C8F25A;color:#0C0F18;border:none}.ds-so{background:transparent;color:#F2F3F5;border:1px solid #3D414D}.ds-sp:focus-visible,.ds-so:focus-visible{outline:2px solid #F2F3F5;outline-offset:2px}.ds-so:hover{background:#222632}"
+    },
+    {
+      "name": "Bottom Navigation",
+      "kind": "nav",
+      "refersTo": "nav-bar",
+      "description": "Material nav bar; active tab is a High Slate 64×32 indicator pill, never lime.",
+      "html": "<nav class=\"ds-nav\"><a class=\"on\"><span class=\"ds-pill\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M7 10h5v5H7m12 4H5V8h14m0-5h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2\"/></svg></span>Today</a><a><span class=\"ds-pill\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M3.5 8.5V6h17v2.5zM6 11h12v2H6zm3 4h6v6H9z\"/></svg></span>Train</a><a><span class=\"ds-pill\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M16 11.78 20.24 4.45l1.73 1-5.23 9.05-6.51-3.75L5.46 19H22v2H2V3h2v14.54L9.5 8z\"/></svg></span>Progress</a></nav>",
+      "css": ".ds-nav{display:flex;background:#181B26;border-top:1px solid #2C303B;max-width:400px}.ds-nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 0;color:#9EA1AA;font-family:'Archivo',sans-serif;font-weight:600;font-size:12px;cursor:pointer;text-decoration:none}.ds-pill{width:64px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center;transition:background .15s}.ds-nav a:hover .ds-pill{background:#222632}.ds-nav a:focus-visible{outline:2px solid #F2F3F5}.ds-nav a.on{color:#F2F3F5}.ds-nav a.on .ds-pill{background:#272B36}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Loaded Bar",
+    "overview": "**Creative North Star: \"The Loaded Bar\"**\n\nbulk-os is the Tally brand in use at the gym: an Iron ground carries quiet slate surfaces, and the one lime bar shows what is loaded right now. The system is built for a sweaty, one-handed, few-second glance between sets. Every screen answers \"what do I do now\" in condensed heavy numerals, and everything else steps back into muted Archivo text or the overflow sheet.\n\nThe density is deliberately low where the thumb works and calm everywhere else. Controls are big (52 to 72 dp tall). Surfaces are flat and separated by one-step tonal shifts and hairline borders, never by shadows. Selection is neutral: a near-white fill with Iron-ink text. Lime is kept for the active exercise, the act of logging and progress, so it always reads as \"go\".\n\nPlatform is Android, dark-first, with Material conventions such as ripples, the navigation-bar indicator pill and bottom sheets. The brand's typeface and colour replace Material's defaults. One measurement note: React Native dp are written as px in the tokens (1px = 1dp).",
+    "keyCharacteristics": [
+      "Iron (#121316) ground, flat slate surfaces, hairline borders and no shadows.",
+      "Tally Lime appears in exactly three places: the active exercise's top rail, primary/log buttons and progress fills.",
+      "Archivo Display (wght 800, wdth 72) for every title, number and button label. Archivo text for everything else. Tabular figures throughout.",
+      "Slide-up bottom sheets with a handle replace every system dialog.",
+      "48 dp minimum touch targets. Primary actions are 64 dp tall and full width, within thumb reach.",
+      "Secondary actions per exercise (unit, machine photo, swap) live behind a ⋯ that opens the exercise sheet."
+    ],
+    "rules": [
+      {
+        "name": "The Three Lime Places Rule",
+        "body": "Tally Lime fills only the active exercise's top rail, primary/log buttons and progress fills. It never marks a selection, a border, a side stripe, an icon or a text run inside the app.",
+        "section": "colors"
+      },
+      {
+        "name": "The Neutral Selection Rule",
+        "body": "Every selected state (RIR segment, kg/lb switch, chips, the current training week, the nav tab) uses a Bone Text fill with Lime Ink text, or for tabs a High Slate pill. Selection says \"this one\". Lime says \"go\", and the two never swap.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Rule",
+        "body": "Lime is never used as text, and no text sits on lime except Lime Ink. Lime on a light ground is 1.3:1 and is banned by the brand.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Every text role sets tabular figures, so loads, reps and timers do not jitter as they change.",
+        "section": "typography"
+      },
+      {
+        "name": "The Condensed-for-Numbers Rule",
+        "body": "Any number the lifter acts on (load, reps, RIR, set count, countdown, kcal) is set in Archivo Display. Words that explain numbers stay in Archivo text.",
+        "section": "typography"
+      },
+      {
+        "name": "The 48 Rule",
+        "body": "Anything tappable is at least 48 dp in its smaller dimension: chips 48, buttons 52, large buttons 64, steppers 72, RIR segments 52 and icon buttons 48×48.",
+        "section": "layout"
+      },
+      {
+        "name": "The Overflow Rule",
+        "body": "The logging surface shows only what the next set needs. Per-exercise secondaries (kg/lb, machine photo, swap) go in the ⋯ exercise sheet, not on the card.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat Iron Rule",
+        "body": "Never add a shadow or a gradient. If something needs to come forward, raise it one tonal step or give it a Line border.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep Tally Lime to the active exercise's top rail, primary/log buttons and progress fills, with Lime Ink on top.",
+      "**Do** mark selection with a Bone Text fill and Lime Ink label, or the High Slate pill for tabs.",
+      "**Do** set every title, number and button label in Archivo Display (wght 800, wdth 72), set words in Archivo, and keep tabular figures on.",
+      "**Do** use a bottom sheet with a handle for every confirm, picker or secondary flow.",
+      "**Do** make every tappable target at least 48 dp, and give the step's main action a full-width 64 dp button within thumb reach.",
+      "**Do** move per-exercise secondaries (kg/lb, photo, swap) into the ⋯ exercise sheet.",
+      "**Do** separate layers with one tonal step and 1 dp borders."
+    ],
+    "donts": [
+      "**Don't** use lime for selected states, borders, icons or text.",
+      "**Don't** add coloured accent stripes (side bars or left borders) to cards or rows. The full-bleed top rail of the active exercise card is the one lime bar.",
+      "**Don't** open system Alert dialogs. Android's light dialog breaks the dark world.",
+      "**Don't** add shadows or gradients.",
+      "**Don't** put icons in decorative tinted tiles on cards or rows. The navigation-bar indicator pill is the only icon container.",
+      "**Don't** use uppercase eyebrow or kicker labels above titles. Labels are sentence-case muted text beside or below what they describe.",
+      "**Don't** set display text in a system bold face. Display and numbers are always Archivo Display."
+    ]
+  }
+}

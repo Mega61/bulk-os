@@ -114,7 +114,7 @@ export function Tally({ done, total, size = 'md' }: { done: number; total: numbe
             width: w,
             height: h,
             borderRadius: 2,
-            backgroundColor: i < done ? (i >= total ? C.accent : C.text) : 'transparent',
+            backgroundColor: i < done ? (i >= total ? C.done : C.text) : 'transparent',
             borderWidth: i < done ? 0 : 1.5,
             borderColor: C.line,
           }}
