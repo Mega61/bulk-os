@@ -10,7 +10,7 @@ import { blockWeek, sessionForToday, targetFor, weekRule } from '@/domain/plan';
 import { BLOCK, SESSIONS, type SessionKey } from '@/domain/program';
 import { API_TOKEN, getMeta, loadTargets, OPENSCALE_WEBHOOK, syncWorkouts, type Targets } from '@/store/api';
 import type { WorkoutRow } from '@/store/db';
-import { C, R, S, T } from '@/ui/theme';
+import { C, F, R, S, T } from '@/ui/theme';
 
 type Recent = WorkoutRow & { sets: number };
 
@@ -228,7 +228,7 @@ const styles = StyleSheet.create({
   resume: { backgroundColor: C.accent, borderColor: C.accent },
   slotLine: { flexDirection: 'row', alignItems: 'center', gap: S.sm },
   primary: { marginTop: S.lg, backgroundColor: C.accent, borderRadius: R.md, paddingVertical: 16, alignItems: 'center' },
-  primaryText: { color: C.accentInk, fontSize: 17, fontWeight: '800' },
+  primaryText: { color: C.accentInk, fontSize: 17, fontFamily: F.display },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
   chip: { backgroundColor: C.surface, borderRadius: R.md, paddingVertical: 12, paddingHorizontal: 18, borderWidth: 1, borderColor: C.line },
   row: { paddingVertical: S.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },

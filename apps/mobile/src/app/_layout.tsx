@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { DB_NAME, migrate } from '@/store/db';
 import { Surfaces } from '@/surfaces/Surfaces';
-import { C } from '@/ui/theme';
+import { C, F } from '@/ui/theme';
 
 const theme = {
   ...DarkTheme,
@@ -21,6 +21,7 @@ export default function RootLayout() {
           screenOptions={{
             headerStyle: { backgroundColor: C.bg },
             headerTintColor: C.text,
+            headerTitleStyle: { fontFamily: F.display, fontSize: 22 },
             headerShadowVisible: false,
             contentStyle: { backgroundColor: C.bg },
           }}>
