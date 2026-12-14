@@ -1,3 +1,6 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bearerAuth } from 'hono/bearer-auth';
@@ -12,6 +15,7 @@ const TOKEN = process.env.API_TOKEN;
 if (!TOKEN) throw new Error('API_TOKEN is required');
 const PERSON = process.env.PERSON ?? 'juan';
 const TARGET_KCAL = Number(process.env.TARGET_KCAL ?? 2700);
+const PHOTO_DIR = process.env.PHOTO_DIR ?? '/data/photos';
 
 const app = new Hono();
 app.use(logger());
@@ -39,8 +43,23 @@ const WorkoutSet = z.object({
   reps: z.number().int(),
   rir: z.number().nullable(),
   created_at: z.string(),
+  unit: z.enum(['kg', 'lb']).default('kg'),
+  weight_in: z.number().nullable().optional(),
 });
-const SyncBody = z.object({ workouts: z.array(Workout), sets: z.array(WorkoutSet) });
+const Cardio = z.object({
+  id: z.number().int(),
+  workout_id: z.string().nullable(),
+  kind: z.string(),
+  minutes: z.number(),
+  speed: z.number().nullable(),
+  incline: z.number().nullable(),
+  level: z.number().nullable(),
+  distance_km: z.number().nullable(),
+  notes: z.string().nullable().optional(),
+  created_at: z.string(),
+});
+// cardio is optional so older app builds keep syncing
+const SyncBody = z.object({ workouts: z.array(Workout), sets: z.array(WorkoutSet), cardio: z.array(Cardio).default([]) });
 
 // The phone is the source of truth for a workout: its sets are replaced as a whole.
 app.post('/v1/sync/workouts', async (c) => {
@@ -60,9 +79,19 @@ app.post('/v1/sync/workouts', async (c) => {
     }
     for (const s of body.sets) {
       await client.query(
-        `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [s.workout_id, s.slot_index, s.exercise, s.set_index, s.weight_kg, s.reps, s.rir, s.created_at],
+        `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [s.workout_id, s.slot_index, s.exercise, s.set_index, s.weight_kg, s.reps, s.rir, s.created_at, s.unit, s.weight_in ?? null],
+      );
+    }
+    for (const c of body.cardio) {
+      await client.query(
+        `INSERT INTO cardio (client_id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (client_id) DO UPDATE SET workout_id=EXCLUDED.workout_id, kind=EXCLUDED.kind, minutes=EXCLUDED.minutes,
+           speed=EXCLUDED.speed, incline=EXCLUDED.incline, level=EXCLUDED.level, distance_km=EXCLUDED.distance_km,
+           notes=EXCLUDED.notes, synced_at=now()`,
+        [`${c.id}:${c.created_at}`, c.workout_id, c.kind, c.minutes, c.speed, c.incline, c.level, c.distance_km, c.notes ?? null, c.created_at],
       );
     }
     await client.query('COMMIT');
@@ -72,7 +101,42 @@ app.post('/v1/sync/workouts', async (c) => {
   } finally {
     client.release();
   }
-  return c.json({ ok: true, workouts: body.workouts.length, sets: body.sets.length });
+  return c.json({ ok: true, workouts: body.workouts.length, sets: body.sets.length, cardio: body.cardio.length });
+});
+
+// ---------- machine photos (phone → server) ----------
+app.post('/v1/photos', async (c) => {
+  const form = await c.req.parseBody();
+  const file = form.file;
+  const clientId = String(form.client_id ?? '');
+  const exercise = String(form.exercise ?? '');
+  const createdAt = String(form.created_at ?? new Date().toISOString());
+  if (!(file instanceof File) || !clientId || !exercise) return c.json({ error: 'file, client_id and exercise are required' }, 400);
+  if (file.size > 8 * 1024 * 1024) return c.json({ error: 'photo too large (max 8 MB)' }, 413);
+  const name = `${clientId.replace(/[^a-zA-Z0-9_-]/g, '_')}.jpg`;
+  await mkdir(PHOTO_DIR, { recursive: true });
+  await writeFile(path.join(PHOTO_DIR, name), Buffer.from(await file.arrayBuffer()));
+  await pool.query(
+    `INSERT INTO exercise_photo (client_id, exercise, file, bytes, created_at) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (client_id) DO UPDATE SET exercise=EXCLUDED.exercise, file=EXCLUDED.file, bytes=EXCLUDED.bytes, synced_at=now()`,
+    [clientId, exercise, name, file.size, createdAt],
+  );
+  return c.json({ ok: true, file: name });
+});
+
+app.get('/v1/photos', async (c) => {
+  const { rows } = await pool.query('SELECT client_id, exercise, file, created_at FROM exercise_photo ORDER BY created_at DESC');
+  return c.json(rows);
+});
+
+app.get('/v1/photos/:file', async (c) => {
+  const name = path.basename(c.req.param('file'));
+  try {
+    const buf = await readFile(path.join(PHOTO_DIR, name));
+    return c.body(buf, 200, { 'Content-Type': 'image/jpeg' });
+  } catch {
+    return c.json({ error: 'not found' }, 404);
+  }
 });
 
 // ---------- weights ----------
