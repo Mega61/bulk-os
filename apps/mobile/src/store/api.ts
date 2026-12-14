@@ -33,14 +33,50 @@ export async function setMeta(db: SQLiteDatabase, key: string, value: string) {
 export async function syncWorkouts(db: SQLiteDatabase) {
   const workouts = await db.getAllAsync('SELECT id, session_key, block_week, started_at, finished_at, notes FROM workout');
   const sets = await db.getAllAsync(
-    'SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at FROM workout_set',
+    'SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in FROM workout_set',
   );
-  const r = await request<{ workouts: number; sets: number }>('/v1/sync/workouts', {
+  const cardio = await db.getAllAsync(
+    'SELECT id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at FROM cardio',
+  );
+  const r = await request<{ workouts: number; sets: number; cardio: number }>('/v1/sync/workouts', {
     method: 'POST',
-    body: JSON.stringify({ workouts, sets }),
+    body: JSON.stringify({ workouts, sets, cardio }),
   });
   await setMeta(db, 'last_sync', new Date().toISOString());
-  return r;
+  const photos = await syncPhotos(db).catch(() => 0);
+  return { ...r, photos };
+}
+
+/** Upload machine photos the server doesn't have yet. Returns how many went up. */
+export async function syncPhotos(db: SQLiteDatabase) {
+  const rows = await db.getAllAsync<{ id: number; exercise: string; uri: string; created_at: string }>(
+    'SELECT id, exercise, uri, created_at FROM exercise_photo WHERE synced = 0 ORDER BY id',
+  );
+  let sent = 0;
+  for (const p of rows) {
+    const form = new FormData();
+    // React Native's FormData takes a { uri, name, type } descriptor for local files.
+    form.append('file', { uri: p.uri, name: 'photo.jpg', type: 'image/jpeg' } as unknown as Blob);
+    form.append('client_id', `${p.id}:${p.created_at}`);
+    form.append('exercise', p.exercise);
+    form.append('created_at', p.created_at);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30000);
+    try {
+      const res = await fetch(`${API_URL}/v1/photos`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${API_TOKEN}` },
+        body: form,
+        signal: ctrl.signal,
+      });
+      if (!res.ok) break;
+      await db.runAsync('UPDATE exercise_photo SET synced = 1 WHERE id = ?', p.id);
+      sent++;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return sent;
 }
 
 export type Targets = {

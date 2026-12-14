@@ -11,6 +11,9 @@ services:
       TZ: America/Bogota
       PERSON: juan
       TARGET_KCAL: "2700"
+      PHOTO_DIR: /data/photos
+    volumes:
+      - ./photos:/data/photos # machine photos from the phone (host dir owned by uid 1000)
     ports:
       - "8797:8787" # host 8797 (8787 is taken); phone uses 100.120.225.40:8797 over Tailscale; bearer token required
     networks: [proxied]

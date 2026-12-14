@@ -69,6 +69,12 @@ export async function migrate(db: SQLiteDatabase) {
       PRAGMA user_version = 4;
     `);
   }
+  if (v < 5) {
+    await db.execAsync(`
+      ALTER TABLE exercise_photo ADD COLUMN synced INTEGER NOT NULL DEFAULT 0;
+      PRAGMA user_version = 5;
+    `);
+  }
 }
 
 export type WorkoutRow = {
