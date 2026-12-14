@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   thumb: { width: 44, height: 44, borderRadius: R.sm },
   load: { fontFamily: F.display, fontSize: 18, color: C.text, fontVariant: ['tabular-nums'] },
   iconBtn: { width: 48, height: 56, alignItems: 'center', justifyContent: 'center' },
-  iconBtnSm: { width: 48, height: 32, alignItems: 'center', justifyContent: 'center' },
+  iconBtnSm: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   dock: {
     position: 'absolute',
     left: 0,

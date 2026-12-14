@@ -11,7 +11,7 @@ const TodayWidget = (props: TodayWidgetProps) => {
     <Column
       verticalArrangement={{ spacedBy: 4 }}
       modifiers={[fillMaxSize(), background('#121316'), cornerRadius(20), padding(16, 14, 16, 14), openURL(props.url)]}>
-      <Text color={props.active ? '#C8F25A' : '#9AA0AB'} style={{ fontSize: 12, fontWeight: '700' }}>
+      <Text color={props.active ? '#3FC6A0' : '#9EA1AA'} style={{ fontSize: 12, fontWeight: '700' }}>
         {props.active ? 'TRAINING NOW' : 'BULK-OS'}
       </Text>
       <Text color="#F2F3F5" style={{ fontSize: 18, fontWeight: '800' }}>
@@ -20,7 +20,7 @@ const TodayWidget = (props: TodayWidgetProps) => {
       <Text color="#F2F3F5" style={{ fontSize: 14 }}>
         {props.line1}
       </Text>
-      <Text color={props.active ? '#C8F25A' : '#9AA0AB'} style={{ fontSize: 14, fontWeight: '700' }}>
+      <Text color={props.active ? '#F2F3F5' : '#9EA1AA'} style={{ fontSize: 14, fontWeight: '700' }}>
         {props.line2}
       </Text>
     </Column>

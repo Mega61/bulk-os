@@ -584,7 +584,7 @@ const styles = StyleSheet.create({
   activeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: S.sm },
   moreBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -S.md, marginTop: -S.xs },
   loggedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
-  loggedChip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
+  loggedChip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
   entry: { flexDirection: 'row', gap: S.md, marginTop: S.sm },
   cardioHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: S.xl },
   cardioRow: { flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 44, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: C.surface },
