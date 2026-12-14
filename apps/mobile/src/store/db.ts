@@ -1,0 +1,60 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+export const DB_NAME = 'bulkos.db';
+
+export async function migrate(db: SQLiteDatabase) {
+  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  const v = row?.user_version ?? 0;
+  if (v < 1) {
+    await db.execAsync(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS workout (
+        id TEXT PRIMARY KEY,
+        session_key TEXT NOT NULL,
+        block_week INTEGER NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        notes TEXT
+      );
+      CREATE TABLE IF NOT EXISTS workout_set (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workout_id TEXT NOT NULL REFERENCES workout(id) ON DELETE CASCADE,
+        slot_index INTEGER NOT NULL,
+        exercise TEXT NOT NULL,
+        set_index INTEGER NOT NULL,
+        weight_kg REAL NOT NULL,
+        reps INTEGER NOT NULL,
+        rir REAL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_set_workout ON workout_set(workout_id);
+      CREATE INDEX IF NOT EXISTS idx_set_exercise ON workout_set(exercise);
+      PRAGMA user_version = 1;
+    `);
+  }
+}
+
+export type WorkoutRow = {
+  id: string;
+  session_key: string;
+  block_week: number;
+  started_at: string;
+  finished_at: string | null;
+  notes: string | null;
+};
+
+export type SetRow = {
+  id: number;
+  workout_id: string;
+  slot_index: number;
+  exercise: string;
+  set_index: number;
+  weight_kg: number;
+  reps: number;
+  rir: number | null;
+  created_at: string;
+};
+
+export function newId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}

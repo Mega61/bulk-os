@@ -12,3 +12,6 @@ exports/
 photos/
 *.csv
 *.zip
+
+# personal "last time" data generated from exports
+apps/mobile/src/private/
