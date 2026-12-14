@@ -1,11 +1,16 @@
 import { Tabs } from 'expo-router';
+import { View } from 'react-native';
 
 import { Icon, type IconName } from '@/ui/kit';
 import { C, F } from '@/ui/theme';
 
 const tab = (title: string, icon: IconName) => ({
   title,
-  tabBarIcon: ({ color }: { color: unknown }) => <Icon name={icon} size={24} color={String(color)} />,
+  tabBarIcon: ({ color, focused }: { color: unknown; focused: boolean }) => (
+    <View style={{ width: 64, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: focused ? C.surface3 : 'transparent' }}>
+      <Icon name={icon} size={24} color={String(color)} />
+    </View>
+  ),
 });
 
 export default function TabsLayout() {
@@ -17,7 +22,7 @@ export default function TabsLayout() {
         headerShadowVisible: false,
         headerTitleStyle: { fontFamily: F.display, fontSize: 22 },
         tabBarStyle: { backgroundColor: C.surface, borderTopColor: C.lineSoft },
-        tabBarActiveTintColor: C.accent,
+        tabBarActiveTintColor: C.text,
         tabBarInactiveTintColor: C.muted,
         tabBarLabelStyle: { fontFamily: F.semibold, fontSize: 12 },
         sceneStyle: { backgroundColor: C.bg },

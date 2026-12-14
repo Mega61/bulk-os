@@ -5,7 +5,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { blockWeek, estimateMinutes, targetFor, weekRule } from '@/domain/plan';
 import { BLOCK, SESSIONS, WEEKDAY_SESSION, WEEKS, type SessionKey } from '@/domain/program';
-import { cardioLabel } from '@/domain/cardio';
+import { CARDIO, cardioLabel, type CardioKind } from '@/domain/cardio';
+import { fmtDay, fmtDayLong } from '@/ui/format';
 import type { CardioRow, WorkoutRow } from '@/store/db';
 import { CardioSheet } from '@/ui/CardioSheet';
 import { Button, Card, Icon, SectionHeader } from '@/ui/kit';
@@ -37,7 +38,7 @@ export default function Train() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={T.headline}>{BLOCK.name}</Text>
       <Text style={[T.body, { color: C.muted, marginTop: 2 }]}>
-        6 weeks · PPL + Upper/Lower · arms priority · started {BLOCK.start}
+        6 weeks · PPL + Upper/Lower · arms priority · started {fmtDay(BLOCK.start)}
       </Text>
 
       <View style={styles.weeks}>
@@ -86,10 +87,10 @@ export default function Train() {
       ) : (
         cardio.map((c) => (
           <View key={c.id} style={styles.histRow}>
-            <Icon name="heart-pulse" size={18} color={C.done} />
+            <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
             <View style={{ flex: 1, marginLeft: S.sm }}>
               <Text style={T.bodyStrong}>{cardioLabel(c)}</Text>
-              <Text style={T.caption}>{c.created_at.slice(0, 16).replace('T', ' ')}</Text>
+              <Text style={T.caption}>{fmtDayLong(c.created_at)} · {c.created_at.slice(11, 16)}</Text>
             </View>
           </View>
         ))
@@ -108,7 +109,7 @@ export default function Train() {
                 {SESSIONS[w.session_key as SessionKey]?.name ?? w.session_key} · week {w.block_week}
               </Text>
               <Text style={T.caption}>
-                {w.started_at.slice(0, 10)} · {w.sets} sets
+                {fmtDayLong(w.started_at)} · {w.sets} sets
               </Text>
             </View>
             <Icon name="chevron-right" color={C.faint} />
@@ -125,6 +126,6 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: S.md },
   weeks: { flexDirection: 'row', gap: 6, marginTop: S.lg },
   week: { flex: 1, minHeight: 64, borderRadius: R.md, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.lineSoft },
-  weekNow: { backgroundColor: C.accent, borderColor: C.accent },
+  weekNow: { backgroundColor: C.text, borderColor: C.text },
   histRow: { flexDirection: 'row', alignItems: 'center', minHeight: 60, borderBottomWidth: 1, borderBottomColor: C.lineSoft },
 });

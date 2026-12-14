@@ -86,6 +86,7 @@ export function CardioSheet({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={styles.scrim} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={() => {}}>
+          <View style={styles.handle} />
           <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={T.title}>Log cardio</Text>
             <View style={styles.kinds}>
@@ -122,6 +123,7 @@ export function CardioSheet({
 
 const styles = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: '#000000A6', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: S.xl, paddingBottom: 48, maxHeight: '90%' },
+  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: S.xl, paddingTop: S.md, paddingBottom: 48, maxHeight: '90%' },
+  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: S.lg },
   kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
 });

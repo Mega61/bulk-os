@@ -28,7 +28,6 @@ export default function Today() {
   const [open, setOpen] = useState<(WorkoutRow & { sets: number }) | null>(null);
   const [doneThisWeek, setDoneThisWeek] = useState<Set<string>>(new Set());
   const [targets, setTargets] = useState<Targets | null>(null);
-  const [sync, setSync] = useState('');
 
   useFocusEffect(
     useCallback(() => {
@@ -46,12 +45,7 @@ export default function Today() {
         );
         setDoneThisWeek(new Set(rows.map((r) => `${new Date(r.started_at).getDay()}:${r.session_key}`)));
         setTargets((await loadTargets(db)).targets);
-        try {
-          await syncWorkouts(db);
-          setSync('Synced');
-        } catch {
-          setSync('Offline · will sync later');
-        }
+        syncWorkouts(db).catch(() => {});
       })();
     }, [db]),
   );
@@ -64,15 +58,14 @@ export default function Today() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={T.headline}>{dateLabel}</Text>
       <Text style={[T.body, { color: C.muted, marginTop: 2 }]}>
-        Week {week} of {BLOCK.weeks} · {rule.label} · compounds RIR {rule.compoundRir}, isolations {rule.isolationRir}
+        Week {week} of {BLOCK.weeks} · {rule.label}
       </Text>
-      {rule.note ? <Text style={[T.label, { color: C.warn, marginTop: S.xs }]}>{rule.note}</Text> : null}
 
       {open ? (
         <Card tone="active" style={{ marginTop: S.lg }} onPress={() => router.push(`/session/${open.session_key}`)}>
           <View style={styles.rowBetween}>
             <Text style={T.title}>{SESSIONS[open.session_key as SessionKey].name} in progress</Text>
-            <Icon name="chevron-right" color={C.accent} />
+            <Icon name="chevron-right" color={C.muted} />
           </View>
           <Text style={[T.label, { marginTop: 4 }]}>
             {open.sets} sets logged · started {open.started_at.slice(11, 16)}
@@ -93,24 +86,6 @@ export default function Today() {
             <Text style={[T.label, { textAlign: 'right' }]}>
               {totalSets} sets{'\n'}~{estimateMinutes(session.slots, week)} min
             </Text>
-          </View>
-          <View style={{ marginTop: S.md, gap: 8 }}>
-            {session.slots.map((slot, i) => {
-              const t = targetFor(slot, week);
-              return (
-                <View key={i} style={styles.rowBetween}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                    {slot.priority ? <View style={styles.prio} /> : <View style={styles.prioOff} />}
-                    <Text style={T.body} numberOfLines={1}>
-                      {slot.exercise}
-                    </Text>
-                  </View>
-                  <Text style={T.label}>
-                    {t.sets}×{t.reps}
-                  </Text>
-                </View>
-              );
-            })}
           </View>
           <Button
             label={open?.session_key === todayKey ? 'Resume session' : 'Preview & start'}
@@ -169,7 +144,6 @@ export default function Today() {
         )}
       </Card>
 
-      <Text style={[T.caption, { marginTop: S.xl, textAlign: 'center' }]}>{sync}</Text>
     </ScrollView>
   );
 }
@@ -177,8 +151,6 @@ export default function Today() {
 const styles = StyleSheet.create({
   page: { padding: S.lg, paddingBottom: S.xxl },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: S.md },
-  prio: { width: 4, height: 16, borderRadius: 2, backgroundColor: C.accent },
-  prioOff: { width: 4, height: 16, borderRadius: 2, backgroundColor: C.surface3 },
   weekRow: { flexDirection: 'row', gap: 6 },
   day: {
     flex: 1,
@@ -190,6 +162,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.lineSoft,
   },
-  dayToday: { borderColor: C.accent },
+  dayToday: { borderColor: C.text },
   dayMark: { width: 16, height: 4, borderRadius: 2, backgroundColor: C.surface3, marginTop: 8 },
 });

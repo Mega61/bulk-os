@@ -4,16 +4,16 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { blockWeek, estimateMinutes, plannedSet, setsPerMuscle, targetFor, weekRule, workingSets } from '@/domain/plan';
+import { blockWeek, estimateMinutes, plannedSet, setsPerMuscle, targetFor, workingSets } from '@/domain/plan';
 import { PRIMARY, SESSIONS, type SessionKey } from '@/domain/program';
 import { showKg, type Unit } from '@/domain/units';
 import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { defaultPlan, loadPlan, savePlan, type SessionPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
-import { plannedLabel } from '@/surfaces/next';
-import { Button, Card, Chip, Icon } from '@/ui/kit';
-import { C, R, S, T } from '@/ui/theme';
+import { ExerciseSheet } from '@/ui/ExerciseSheet';
+import { Button, Chip, Icon } from '@/ui/kit';
+import { C, F, R, S, T } from '@/ui/theme';
 
 type Last = Awaited<ReturnType<typeof lastPerformance>>;
 
@@ -22,19 +22,12 @@ export default function Preview() {
   const { key } = useLocalSearchParams<{ key: SessionKey }>();
   const session = SESSIONS[key];
   const week = blockWeek();
-  const rule = weekRule(week);
   const [plan, setPlan] = useState<SessionPlan>(() => defaultPlan(key));
   const [editing, setEditing] = useState(false);
-  const [swapOpen, setSwapOpen] = useState<number | null>(null);
+  const [menu, setMenu] = useState<number | null>(null);
   const [last, setLast] = useState<Record<number, Last>>({});
   const [photos, setPhotos] = useState<Record<number, string | null>>({});
   const [units, setUnits] = useState<Record<string, Unit>>({});
-  const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
-  const toggleUnit = async (ex: string) => {
-    const u: Unit = unitOf(ex) === 'kg' ? 'lb' : 'kg';
-    setUnits({ ...units, [ex]: u });
-    await saveUnit(db, ex, u);
-  };
 
   useEffect(() => {
     loadPlan(db, key).then(setPlan);
@@ -42,6 +35,7 @@ export default function Preview() {
   }, [db, key]);
 
   const nameOf = (i: number) => plan.names[i] ?? session.slots[i].exercise;
+  const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
   const names = session.slots.map((_, i) => nameOf(i)).join('|');
 
   useEffect(() => {
@@ -74,7 +68,15 @@ export default function Preview() {
     if (n === session.slots[i].exercise) delete namesMap[i];
     else namesMap[i] = n;
     update({ ...plan, names: namesMap });
-    setSwapOpen(null);
+    setMenu(null);
+  };
+  const setUnit = async (ex: string, u: Unit) => {
+    setUnits({ ...units, [ex]: u });
+    await saveUnit(db, ex, u);
+  };
+  const snap = async (i: number) => {
+    const uri = await takeExercisePhoto(db, nameOf(i));
+    if (uri) setPhotos({ ...photos, [i]: uri });
   };
 
   const totalSets = session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0);
@@ -88,137 +90,95 @@ export default function Preview() {
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: `${session.name} · week ${week}` }} />
       <ScrollView contentContainerStyle={styles.page}>
-        <View style={styles.statsRow}>
-          <View>
-            <Text style={T.display}>{totalSets}</Text>
-            <Text style={T.label}>working sets</Text>
-          </View>
-          <View>
-            <Text style={T.display}>~{estimateMinutes(session.slots, week)}</Text>
-            <Text style={T.label}>minutes</Text>
-          </View>
-          <View>
-            <Text style={T.display}>{rule.compoundRir}</Text>
-            <Text style={T.label}>RIR compounds</Text>
-          </View>
-        </View>
-        <Text style={[T.body, { color: C.muted, marginTop: S.md }]}>
-          {muscles.map(([m, n]) => `${m} ${n}`).join(' · ')}
+        <Text style={T.headline}>
+          {totalSets} sets · ~{estimateMinutes(session.slots, week)} min
         </Text>
-        {rule.note ? <Text style={[T.label, { color: C.warn, marginTop: S.xs }]}>{rule.note}</Text> : null}
+        <Text style={[T.label, { marginTop: 4 }]}>{muscles.map(([m, n]) => `${m} ${n}`).join(' · ')}</Text>
 
         <View style={styles.toolbar}>
-          <Text style={T.title}>Exercises</Text>
-          <View style={{ flexDirection: 'row', gap: S.sm }}>
-            {changed ? <Chip label="Reset" icon="restore" onPress={() => update(defaultPlan(key))} /> : null}
-            <Chip label={editing ? 'Done' : 'Reorder'} icon={editing ? 'check' : 'swap-vertical'} selected={editing} onPress={() => setEditing(!editing)} />
-          </View>
+          {changed ? <Chip label="Reset" icon="restore" onPress={() => update(defaultPlan(key))} /> : <View />}
+          <Chip label={editing ? 'Done' : 'Reorder'} icon={editing ? 'check' : 'swap-vertical'} selected={editing} onPress={() => setEditing(!editing)} />
         </View>
 
-        {plan.order.map((i, pos) => {
-          const slot = session.slots[i];
-          const t = targetFor(slot, week);
-          const l = last[i];
-          const planned = plannedSet(slot, week, [], l?.sets);
-          const lw = l ? workingSets(l.sets) : [];
-          return (
-            <Card key={i} style={{ marginTop: S.sm, padding: S.md }}>
-              <View style={{ flexDirection: 'row', gap: S.md }}>
-                <Pressable
-                  onPress={async () => {
-                    const uri = await takeExercisePhoto(db, nameOf(i));
-                    if (uri) setPhotos({ ...photos, [i]: uri });
-                  }}
-                  style={styles.thumb}
-                  accessibilityLabel="Machine photo">
-                  {photos[i] ? (
-                    <Image source={{ uri: photos[i]! }} style={styles.thumbImg} contentFit="cover" />
-                  ) : (
-                    <Icon name="camera-plus-outline" color={C.faint} />
-                  )}
-                </Pressable>
+        <View style={{ gap: S.sm }}>
+          {plan.order.map((i, pos) => {
+            const slot = session.slots[i];
+            const t = targetFor(slot, week);
+            const l = last[i];
+            const u = unitOf(nameOf(i));
+            const planned = plannedSet(slot, week, [], l?.sets);
+            const lw = l ? workingSets(l.sets) : [];
+            const best = lw.length ? lw.reduce((b, s) => (s.weight_kg * s.reps > b.weight_kg * b.reps ? s : b), lw[0]) : null;
+            return (
+              <View key={i} style={styles.row}>
+                {photos[i] ? <Image source={{ uri: photos[i]! }} style={styles.thumb} contentFit="cover" /> : null}
                 <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    {slot.priority ? <View style={styles.prio} /> : null}
-                    <Text style={[T.bodyStrong, { flex: 1 }]} numberOfLines={2}>
-                      {nameOf(i)}
-                    </Text>
-                  </View>
-                  <Text style={[T.label, { marginTop: 2 }]}>
-                    {t.sets} × {t.reps} · RIR {t.rir}
-                    {t.lastSetFailure ? ' · last set to failure' : ''}
+                  <Text style={T.bodyStrong} numberOfLines={1}>
+                    {nameOf(i)}
                   </Text>
-                  <Text style={[T.bodyStrong, { marginTop: 6, color: C.accent }]}>
-                    {planned.weight !== null ? plannedLabel(planned, unitOf(nameOf(i))) : 'Pick a load'}
+                  <Text style={T.caption} numberOfLines={1}>
+                    {t.sets}×{t.reps}
+                    {best ? ` · last ${showKg(best.weight_kg, u)}×${best.reps}` : ''}
                   </Text>
-                  {lw.length ? (
-                    <Text style={T.caption} numberOfLines={1}>
-                      Last {lw.map((s) => `${showKg(s.weight_kg, unitOf(nameOf(i)))}×${s.reps}`).join('  ')}
-                    </Text>
-                  ) : null}
                 </View>
+                <Text style={styles.load}>{planned.weight !== null ? `${showKg(planned.weight, u)} ${u}` : '–'}</Text>
                 {editing ? (
-                  <View style={{ justifyContent: 'center' }}>
-                    <Pressable onPress={() => move(pos, -1)} style={styles.iconBtn} accessibilityLabel="Move up">
+                  <View>
+                    <Pressable onPress={() => move(pos, -1)} style={styles.iconBtnSm} accessibilityLabel="Move up">
                       <Icon name="chevron-up" color={pos === 0 ? C.faint : C.text} />
                     </Pressable>
-                    <Pressable onPress={() => move(pos, 1)} style={styles.iconBtn} accessibilityLabel="Move down">
+                    <Pressable onPress={() => move(pos, 1)} style={styles.iconBtnSm} accessibilityLabel="Move down">
                       <Icon name="chevron-down" color={pos === plan.order.length - 1 ? C.faint : C.text} />
                     </Pressable>
                   </View>
                 ) : (
-                  <View style={{ alignItems: 'center' }}>
-                    <Pressable onPress={() => setSwapOpen(swapOpen === i ? null : i)} style={styles.iconBtn} accessibilityLabel="Swap exercise">
-                      <Icon name="swap-horizontal" color={swapOpen === i ? C.accent : C.muted} />
-                    </Pressable>
-                    <Pressable onPress={() => toggleUnit(nameOf(i))} style={styles.unitPill} accessibilityLabel="Switch kg or lb">
-                      <Text style={[T.label, { color: C.text }]}>{unitOf(nameOf(i))}</Text>
-                    </Pressable>
-                  </View>
+                  <Pressable onPress={() => setMenu(i)} style={styles.iconBtn} accessibilityLabel={`Options for ${nameOf(i)}`}>
+                    <Icon name="dots-vertical" color={C.muted} />
+                  </Pressable>
                 )}
               </View>
-              {swapOpen === i ? (
-                <View style={styles.alts}>
-                  {[slot.exercise, ...(slot.alts ?? [])]
-                    .filter((a) => a !== nameOf(i))
-                    .map((a) => (
-                      <Chip key={a} label={a} onPress={() => swap(i, a)} />
-                    ))}
-                </View>
-              ) : null}
-            </Card>
-          );
-        })}
-        <Text style={[T.caption, { marginTop: S.md }]}>
-          Loads are planned from your best recent set (e1RM → the bottom of the rep range at today&apos;s RIR). Tap a photo square
-          to snap the machine.
-        </Text>
+            );
+          })}
+        </View>
       </ScrollView>
+
       <View style={styles.dock}>
         <Button label={`Start ${session.name}`} icon="play" size="lg" onPress={() => router.replace(`/session/${key}`)} />
       </View>
+
+      {menu !== null ? (
+        <ExerciseSheet
+          visible
+          name={nameOf(menu)}
+          unit={unitOf(nameOf(menu))}
+          photo={photos[menu] ?? null}
+          alternatives={[session.slots[menu].exercise, ...(session.slots[menu].alts ?? [])].filter((a) => a !== nameOf(menu))}
+          onUnit={(u) => setUnit(nameOf(menu), u)}
+          onPhoto={() => snap(menu)}
+          onSwap={(n) => swap(menu, n)}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   page: { padding: S.lg, paddingBottom: 120 },
-  statsRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: S.xl, marginBottom: S.xs },
-  thumb: {
-    width: 64,
-    height: 64,
-    borderRadius: R.md,
-    backgroundColor: C.surface2,
+  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: S.lg, marginBottom: S.md },
+  row: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
+    gap: S.md,
+    minHeight: 68,
+    paddingLeft: S.md,
+    borderRadius: R.md,
+    backgroundColor: C.surface,
   },
-  thumbImg: { width: 64, height: 64 },
-  prio: { width: 4, height: 16, borderRadius: 2, backgroundColor: C.accent },
-  iconBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  unitPill: { width: 48, height: 40, borderRadius: 8, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
-  alts: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
+  thumb: { width: 44, height: 44, borderRadius: R.sm },
+  load: { fontFamily: F.display, fontSize: 18, color: C.text, fontVariant: ['tabular-nums'] },
+  iconBtn: { width: 48, height: 56, alignItems: 'center', justifyContent: 'center' },
+  iconBtnSm: { width: 48, height: 32, alignItems: 'center', justifyContent: 'center' },
   dock: {
     position: 'absolute',
     left: 0,

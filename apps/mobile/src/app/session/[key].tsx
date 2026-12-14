@@ -1,10 +1,9 @@
 import * as Haptics from 'expo-haptics';
-import { Image } from 'expo-image';
 import { useKeepAwake } from 'expo-keep-awake';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { blockWeek, plannedSet, restFor, targetFor, workingSets } from '@/domain/plan';
 import { cardioLabel } from '@/domain/cardio';
@@ -18,7 +17,9 @@ import { clearPlan, defaultPlan, loadPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
 import { nextSet, plannedLabel } from '@/surfaces/next';
 import { cancelRestEnd, refreshSurfaces, scheduleRestEnd } from '@/surfaces/notify';
-import { Button, Chip, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm } from '@/ui/kit';
+import { CARDIO, type CardioKind } from '@/domain/cardio';
+import { ExerciseSheet } from '@/ui/ExerciseSheet';
+import { Button, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm } from '@/ui/kit';
 import { CardioSheet } from '@/ui/CardioSheet';
 import { C, F, R, S, T } from '@/ui/theme';
 
@@ -287,7 +288,7 @@ export default function SessionScreen() {
         </View>
         {cardio.map((c) => (
           <View key={c.id} style={styles.cardioRow}>
-            <Icon name="heart-pulse" size={18} color={C.done} />
+            <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
             <Text style={[T.body, { flex: 1 }]}>{cardioLabel(c)}</Text>
           </View>
         ))}
@@ -350,13 +351,12 @@ function UpcomingRow({ slot, name, week, logged, unit, onPress }: { slot: Slot; 
   const plan = plannedSet(slot, week, logged, last?.sets);
   return (
     <Pressable onPress={onPress} style={styles.upRow} android_ripple={{ color: C.lineSoft }}>
-      <View style={[styles.prio, !slot.priority && { backgroundColor: C.surface3 }]} />
       <View style={{ flex: 1 }}>
         <Text style={T.bodyStrong} numberOfLines={1}>
           {name}
         </Text>
         <Text style={T.caption}>
-          {t.sets} × {t.reps} · RIR {t.rir}
+          {t.sets}×{t.reps}
           {logged.length ? ` · ${logged.length} done` : ''}
         </Text>
       </View>
@@ -394,8 +394,7 @@ function ActiveCard({
   const t = targetFor(slot, week);
   const [last, setLast] = useState<Last>(undefined);
   const [photo, setPhoto] = useState<string | null>(null);
-  const [swapping, setSwapping] = useState(false);
-  const [draftName, setDraftName] = useState('');
+  const [menu, setMenu] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -423,6 +422,7 @@ function ActiveCard({
   const valid = !Number.isNaN(w) && !Number.isNaN(r) && r > 0;
   const step = stepFor(Number.isNaN(w) ? 0 : w, unit);
   const lastWorking = last ? workingSets(last.sets) : [];
+  const lastBest = lastWorking.length ? lastWorking.reduce((b, x) => (x.weight_kg * x.reps > b.weight_kg * b.reps ? x : b), lastWorking[0]) : null;
   const failureSet = t.lastSetFailure && done === t.sets - 1;
 
   const submit = async () => {
@@ -440,27 +440,19 @@ function ActiveCard({
 
   return (
     <View style={styles.active}>
+      <View style={styles.rail} />
       <View style={styles.activeHead}>
         <View style={{ flex: 1 }}>
           <Text style={T.headline} numberOfLines={2}>
             {name}
           </Text>
-          <Text style={[T.label, { marginTop: 4 }]}>
-            Set <Text style={{ color: C.accent }}>{Math.min(done + 1, t.sets)}</Text> of {t.sets} · {t.reps} reps · RIR {t.rir}
-            {slot.priority ? ' · priority' : ''}
+          <Text style={[T.bodyStrong, { color: C.muted, marginTop: 2 }]}>
+            Set <Text style={{ color: C.text }}>{Math.min(done + 1, t.sets)}</Text> of {t.sets} · {t.reps} reps
           </Text>
         </View>
-        <Tally done={done} total={t.sets} />
-      </View>
-
-      {photo ? <Image source={{ uri: photo }} style={styles.photo} contentFit="cover" /> : null}
-      {slot.note ? <Text style={[T.label, { color: C.warn, marginTop: S.sm }]}>{slot.note}</Text> : null}
-
-      <View style={styles.lastRow}>
-        <Text style={T.caption}>Last {last ? `(${last.date.slice(5)})` : ''}</Text>
-        <Text style={[T.label, { color: C.text, flex: 1, textAlign: 'right' }]} numberOfLines={1}>
-          {lastWorking.length ? lastWorking.map((s) => `${showKg(s.weight_kg, unit)}×${s.reps}`).join('  ') + (unit === 'lb' ? ' lb' : '') : 'No history yet'}
-        </Text>
+        <Pressable onPress={() => setMenu(true)} style={styles.moreBtn} accessibilityLabel={`Options for ${name}`}>
+          <Icon name="dots-vertical" color={C.muted} />
+        </Pressable>
       </View>
 
       {logged.length ? (
@@ -473,18 +465,12 @@ function ActiveCard({
             </Pressable>
           ))}
         </View>
+      ) : lastBest ? (
+        <Text style={[T.label, { marginTop: S.sm }]}>
+          Last {showKg(lastBest.weight_kg, unit)} {unit} × {lastBest.reps}
+        </Text>
       ) : null}
 
-      <View style={styles.unitRow}>
-        <Text style={T.label}>Weight in</Text>
-        <View style={styles.unitSeg}>
-          {(['kg', 'lb'] as Unit[]).map((u) => (
-            <Pressable key={u} onPress={() => onUnit(u)} style={[styles.unitBtn, unit === u && styles.unitOn]} accessibilityLabel={`Weight in ${u}`}>
-              <Text style={[T.bodyStrong, unit === u && { color: C.accentInk }]}>{u}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
       <View style={styles.entry}>
         <Stepper
           label={unit}
@@ -502,62 +488,33 @@ function ActiveCard({
         />
       </View>
       <View style={{ marginTop: S.md }}>
-        <RirPicker value={rir} onChange={setRir} target={failureSet ? '0 · to failure' : t.rir} />
+        <RirPicker value={rir} onChange={setRir} compact />
       </View>
+      {failureSet ? <Text style={[T.label, { color: C.warn, marginTop: S.xs }]}>Last set: take it to failure</Text> : null}
       <Button
         size="lg"
         style={{ marginTop: S.md }}
         disabled={!valid || saving}
         icon="check-bold"
-        label={valid ? `Log ${w} ${unit} × ${r}${rir !== null ? ` · RIR ${rir}` : ''}` : 'Set the weight'}
+        label={valid ? `Log ${w} × ${r}` : 'Set the weight'}
         onPress={submit}
       />
 
-      {swapping ? (
-        <View style={{ marginTop: S.md, gap: S.sm }}>
-          <View style={styles.alts}>
-            {[slot.exercise, ...(slot.alts ?? [])]
-              .filter((a) => a !== name)
-              .map((a) => (
-                <Chip
-                  key={a}
-                  label={a}
-                  onPress={() => {
-                    onRename(a);
-                    setSwapping(false);
-                  }}
-                />
-              ))}
-          </View>
-          <TextInput
-            style={styles.nameInput}
-            value={draftName}
-            onChangeText={setDraftName}
-            placeholder="Or type another exercise"
-            placeholderTextColor={C.faint}
-            onSubmitEditing={() => {
-              if (draftName.trim()) onRename(draftName.trim());
-              setSwapping(false);
-            }}
-          />
-        </View>
-      ) : (
-        <View style={styles.footRow}>
-          <Button
-            kind="text"
-            icon="swap-horizontal"
-            label={done > 0 ? 'Swap locked' : 'Swap'}
-            disabled={done > 0}
-            onPress={() => setSwapping(true)}
-          />
-          <Button
-            kind="text"
-            icon="camera-outline"
-            label={photo ? 'Retake photo' : 'Machine photo'}
-            onPress={async () => setPhoto((await takeExercisePhoto(db, name)) ?? photo)}
-          />
-        </View>
-      )}
+      <ExerciseSheet
+        visible={menu}
+        name={name}
+        unit={unit}
+        photo={photo}
+        alternatives={[slot.exercise, ...(slot.alts ?? [])].filter((a) => a !== name)}
+        swapLocked={done > 0}
+        onUnit={onUnit}
+        onPhoto={async () => setPhoto((await takeExercisePhoto(db, name)) ?? photo)}
+        onSwap={(n) => {
+          onRename(n);
+          setMenu(false);
+        }}
+        onClose={() => setMenu(false)}
+      />
     </View>
   );
 }
@@ -577,7 +534,7 @@ function RestPill({ rest, onSkip }: { rest: { until: number; total: number }; on
     }
   }, [left]);
   return (
-    <Pressable onPress={onSkip} style={[styles.restPill, left === 0 && { backgroundColor: C.accent }]} accessibilityLabel="Skip rest">
+    <Pressable onPress={onSkip} style={[styles.restPill, left === 0 && { backgroundColor: C.text }]} accessibilityLabel="Skip rest" hitSlop={8}>
       <Icon name={left === 0 ? 'play' : 'timer-outline'} size={18} color={left === 0 ? C.accentInk : C.text} />
       <Text style={[styles.restText, left === 0 && { color: C.accentInk }]}>
         {left === 0 ? 'Go' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
@@ -621,23 +578,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.lineSoft,
   },
-  prio: { width: 4, height: 28, borderRadius: 2, backgroundColor: C.accent },
-  active: { backgroundColor: C.surface, borderRadius: R.lg, padding: S.lg, borderWidth: 2, borderColor: C.accent },
-  activeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: S.md },
-  photo: { width: '100%', height: 150, borderRadius: R.md, marginTop: S.md, backgroundColor: C.surface2 },
-  lastRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, marginTop: S.md, paddingTop: S.md, borderTopWidth: 1, borderTopColor: C.lineSoft },
+  active: { backgroundColor: C.surface, borderRadius: R.lg, padding: S.lg, paddingTop: 0, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
+  rail: { height: 4, backgroundColor: C.accent, marginHorizontal: -S.lg, marginBottom: S.lg },
+  activeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: S.sm },
+  moreBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -S.md, marginTop: -S.xs },
   loggedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
   loggedChip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
   entry: { flexDirection: 'row', gap: S.md, marginTop: S.sm },
-  unitRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: S.md },
-  unitSeg: { flexDirection: 'row', backgroundColor: C.surface2, borderRadius: R.sm, padding: 2 },
-  unitBtn: { minWidth: 52, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 6 },
-  unitOn: { backgroundColor: C.accent },
   cardioHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: S.xl },
   cardioRow: { flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 44, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: C.surface },
-  alts: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
-  nameInput: { backgroundColor: C.surface2, borderRadius: R.md, color: C.text, fontFamily: F.regular, fontSize: 16, paddingHorizontal: S.md, minHeight: 48 },
-  footRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: S.sm },
-  restPill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: S.md, borderRadius: R.pill, backgroundColor: C.surface3 },
+  restPill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: S.md, borderRadius: R.pill, backgroundColor: C.surface3 },
   restText: { fontFamily: F.display, fontSize: 20, color: C.text, fontVariant: ['tabular-nums'] },
 });

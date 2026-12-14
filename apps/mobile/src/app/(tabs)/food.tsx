@@ -64,7 +64,7 @@ export default function Food() {
 
       <Card style={{ marginTop: S.xl }} tone="quiet">
         <View style={{ flexDirection: 'row', gap: S.md, alignItems: 'flex-start' }}>
-          <Icon name="camera-outline" color={C.accent} />
+          <Icon name="camera-outline" color={C.muted} />
           <View style={{ flex: 1 }}>
             <Text style={T.title}>Food logging is next</Text>
             <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>

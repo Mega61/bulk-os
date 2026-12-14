@@ -75,7 +75,7 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.chip, selected && { backgroundColor: C.accent, borderColor: C.accent }]}
+      style={[styles.chip, selected && { backgroundColor: C.text, borderColor: C.text }]}
       android_ripple={{ color: C.lineSoft }}>
       {icon ? <Icon name={icon} size={16} color={selected ? C.accentInk : C.muted} /> : null}
       <Text style={[T.label, { color: selected ? C.accentInk : C.text }]}>{label}</Text>
@@ -171,14 +171,21 @@ export function Stepper({
   );
 }
 
-export function RirPicker({ value, onChange, target }: { value: number | null; onChange: (v: number | null) => void; target?: string }) {
+export function RirPicker({ value, onChange, target, compact }: { value: number | null; onChange: (v: number | null) => void; target?: string; compact?: boolean }) {
   return (
     <View style={{ gap: 6 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={T.label}>Reps left in the tank</Text>
-        {target ? <Text style={T.label}>target {target}</Text> : null}
-      </View>
+      {compact ? null : (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <Text style={T.label}>Reps left in the tank</Text>
+          {target ? <Text style={T.label}>target {target}</Text> : null}
+        </View>
+      )}
       <View style={styles.rirRow}>
+        {compact ? (
+          <View style={styles.rirLabel}>
+            <Text style={T.label}>RIR</Text>
+          </View>
+        ) : null}
         {[0, 1, 2, 3, 4, 5].map((n) => (
           <Pressable
             key={n}
@@ -197,7 +204,7 @@ export function RirPicker({ value, onChange, target }: { value: number | null; o
 
 const styles = StyleSheet.create({
   card: { backgroundColor: C.surface, borderRadius: R.lg, padding: S.lg, borderWidth: 1, borderColor: C.lineSoft },
-  cardActive: { borderColor: C.accent, borderWidth: 2, backgroundColor: C.surface },
+  cardActive: { borderColor: C.text, borderWidth: 1, backgroundColor: C.surface },
   cardQuiet: { backgroundColor: 'transparent', borderColor: C.lineSoft },
   btn: {
     minHeight: 52,
@@ -211,7 +218,7 @@ const styles = StyleSheet.create({
   btnLg: { minHeight: 64, borderRadius: R.lg },
   btnText: { fontFamily: F.display, fontSize: 17, letterSpacing: 0.2 },
   chip: {
-    minHeight: 40,
+    minHeight: 48,
     paddingHorizontal: S.md,
     borderRadius: R.sm,
     borderWidth: 1,
@@ -230,7 +237,8 @@ const styles = StyleSheet.create({
   rirSeg: { flex: 1, height: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surface2 },
   rirFirst: { borderTopLeftRadius: R.md, borderBottomLeftRadius: R.md },
   rirLast: { borderTopRightRadius: R.md, borderBottomRightRadius: R.md },
-  rirOn: { backgroundColor: C.accent },
+  rirOn: { backgroundColor: C.text },
+  rirLabel: { width: 44, justifyContent: 'center' },
 });
 
 // ---------- Confirm sheet (replaces the light system Alert) ----------
@@ -241,9 +249,10 @@ export function useConfirm() {
   const [opts, setOpts] = useStateConfirm<ConfirmOpts | null>(null);
   const close = () => setOpts(null);
   const sheet = (
-    <Modal visible={!!opts} transparent animationType="fade" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={!!opts} transparent animationType="slide" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={sheetStyles.scrim} onPress={close}>
         <Pressable style={sheetStyles.sheet} onPress={() => {}}>
+          <View style={sheetStyles.handle} />
           <Text style={T.title}>{opts?.title}</Text>
           {opts?.body ? <Text style={[T.body, { color: C.muted, marginTop: S.sm }]}>{opts.body}</Text> : null}
           <View style={{ gap: S.sm, marginTop: S.xl }}>
@@ -268,5 +277,25 @@ export function useConfirm() {
 
 const sheetStyles = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: '#000000A6', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: S.xl, paddingBottom: 48 },
+  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: S.xl, paddingTop: S.md, paddingBottom: 48 },
+  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: S.lg },
+});
+
+/** kg | lb segmented switch: the same control in the preview and the logger. */
+export function UnitSwitch({ value, onChange }: { value: 'kg' | 'lb'; onChange: (u: 'kg' | 'lb') => void }) {
+  return (
+    <View style={unitStyles.seg}>
+      {(['kg', 'lb'] as const).map((u) => (
+        <Pressable key={u} onPress={() => onChange(u)} style={[unitStyles.btn, value === u && unitStyles.on]} accessibilityLabel={`Weight in ${u}`} accessibilityState={{ selected: value === u }}>
+          <Text style={[T.bodyStrong, value === u && { color: C.accentInk }]}>{u}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+const unitStyles = StyleSheet.create({
+  seg: { flexDirection: 'row', backgroundColor: C.surface2, borderRadius: R.sm, padding: 2 },
+  btn: { minWidth: 52, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 6 },
+  on: { backgroundColor: C.text },
 });

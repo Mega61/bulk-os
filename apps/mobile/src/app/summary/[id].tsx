@@ -9,6 +9,8 @@ import { SESSIONS, type SessionKey } from '@/domain/program';
 import { showKg } from '@/domain/units';
 import type { CardioRow, SetRow, WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
+import { CARDIO, type CardioKind } from '@/domain/cardio';
+import { fmtDayLong } from '@/ui/format';
 import { Button, Card, Icon, Tally } from '@/ui/kit';
 import { C, S, T } from '@/ui/theme';
 
@@ -62,13 +64,13 @@ export default function Summary() {
       <ScrollView contentContainerStyle={styles.page}>
         <Text style={T.display}>{done === planned ? 'Session done' : `${done} of ${planned} sets`}</Text>
         <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>
-          {w.started_at.slice(0, 10)}
+          {fmtDayLong(w.started_at)}
           {minutes ? ` · ${minutes} min` : ''} · {Math.round(volume).toLocaleString('en-US')} kg moved
         </Text>
         {ups > 0 ? (
           <View style={styles.banner}>
-            <Icon name="trending-up" color={C.accentInk} />
-            <Text style={[T.bodyStrong, { color: C.accentInk }]}>
+            <Icon name="trending-up" color={C.done} />
+            <Text style={T.bodyStrong}>
               Stronger on {ups} exercise{ups > 1 ? 's' : ''} than last time
             </Text>
           </View>
@@ -91,7 +93,7 @@ export default function Summary() {
                       {l.sets.map((s) => `${s.unit === 'lb' && s.weight_in != null ? `${s.weight_in}lb` : showKg(s.weight_kg, 'kg')}×${s.reps}${s.rir !== null ? `@${s.rir}` : ''}`).join('   ')}
                     </Text>
                     {delta !== null ? (
-                      <Text style={[T.label, { color: delta > 0 ? C.accent : delta < 0 ? C.warn : C.muted }]}>
+                      <Text style={[T.label, { color: delta > 0 ? C.done : delta < 0 ? C.warn : C.muted }]}>
                         e1RM {delta > 0 ? '+' : ''}
                         {delta}%
                       </Text>
@@ -107,7 +109,7 @@ export default function Summary() {
         {cardio.map((c) => (
           <Card key={c.id} style={{ padding: S.md, marginTop: S.sm }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.sm }}>
-              <Icon name="heart-pulse" size={18} color={C.done} />
+              <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
               <Text style={T.bodyStrong}>{cardioLabel(c)}</Text>
             </View>
           </Card>
@@ -134,7 +136,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: S.sm,
     marginTop: S.lg,
-    backgroundColor: C.accent,
+    backgroundColor: C.surface2,
     borderRadius: 12,
     paddingHorizontal: S.md,
     minHeight: 48,

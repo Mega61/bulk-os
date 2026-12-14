@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { API_TOKEN, loadWeights, OPENSCALE_WEBHOOK, syncWorkouts, type WeightPoint } from '@/store/api';
+import { fmtDay } from '@/ui/format';
 import { Button, Card, SectionHeader } from '@/ui/kit';
 import { C, S, T } from '@/ui/theme';
 
@@ -46,13 +47,13 @@ export default function Progress() {
         <>
           <Text style={[T.display, { marginTop: S.md }]}>{last.trend} kg</Text>
           <Text style={[T.body, { color: C.muted }]}>
-            trend · last weigh-in {last.weight} kg on {last.day}
+            trend · last weigh-in {last.weight} kg on {fmtDay(last.day)}
             {w.weekly_rate_kg !== null ? ` · ${w.weekly_rate_kg > 0 ? '+' : ''}${w.weekly_rate_kg} kg/week` : ' · rate needs a week of weigh-ins'}
           </Text>
           <View style={{ marginTop: S.md }}>
             {recent.map((p) => (
               <View key={p.day} style={styles.wRow}>
-                <Text style={[T.body, { flex: 1, color: C.muted }]}>{p.day}</Text>
+                <Text style={[T.body, { flex: 1, color: C.muted }]}>{fmtDay(p.day)}</Text>
                 <Text style={T.bodyStrong}>{p.weight} kg</Text>
                 <Text style={[T.caption, { width: 92, textAlign: 'right' }]}>trend {p.trend}</Text>
               </View>
