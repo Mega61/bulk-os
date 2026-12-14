@@ -38,6 +38,18 @@ export async function migrate(db: SQLiteDatabase) {
       PRAGMA user_version = 2;
     `);
   }
+  if (v < 3) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS exercise_photo (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        exercise TEXT NOT NULL,
+        uri TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_photo_exercise ON exercise_photo(exercise);
+      PRAGMA user_version = 3;
+    `);
+  }
 }
 
 export type WorkoutRow = {

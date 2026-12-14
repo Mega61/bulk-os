@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import { useKeepAwake } from 'expo-keep-awake';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -10,6 +11,7 @@ import { SESSIONS, type SessionKey, type Slot } from '@/domain/program';
 import { newId, type SetRow, type WorkoutRow } from '@/store/db';
 import { syncWorkouts } from '@/store/api';
 import { lastPerformance } from '@/store/history';
+import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { C, R, S, T } from '@/ui/theme';
 
 type Last = Awaited<ReturnType<typeof lastPerformance>>;
@@ -177,6 +179,17 @@ function SlotCard({
   const [swapping, setSwapping] = useState(false);
   const [draftName, setDraftName] = useState(name);
   const prefilled = useRef(false);
+  const [photo, setPhoto] = useState<string | null>(null);
+
+  useEffect(() => {
+    latestPhoto(db, name).then(setPhoto);
+  }, [db, name]);
+
+  const swapTo = (n: string) => {
+    prefilled.current = false;
+    onRename(n);
+    setSwapping(false);
+  };
 
   useEffect(() => {
     (async () => {
@@ -226,6 +239,7 @@ function SlotCard({
         </Text>
       </View>
 
+      {photo ? <Image source={{ uri: photo }} style={styles.photo} contentFit="cover" /> : null}
       {slot.note ? <Text style={[T.small, { color: C.warn, marginTop: S.xs }]}>{slot.note}</Text> : null}
       {last ? (
         <Text style={[T.small, { marginTop: S.xs }]}>
@@ -286,6 +300,16 @@ function SlotCard({
 
       {swapping ? (
         <View style={{ marginTop: S.sm }}>
+          <View style={styles.altRow}>
+            {[slot.exercise, ...(slot.alts ?? [])]
+              .filter((a) => a !== name)
+              .map((a) => (
+                <Pressable key={a} style={styles.altChip} onPress={() => swapTo(a)}>
+                  <Text style={T.body}>{a}</Text>
+                </Pressable>
+              ))}
+          </View>
+          <Text style={[T.small, { marginVertical: S.xs }]}>…or type another exercise</Text>
           <TextInput
             style={[styles.input, { textAlign: 'left', fontSize: 16 }]}
             value={draftName}
@@ -297,13 +321,7 @@ function SlotCard({
           <View style={{ flexDirection: 'row', gap: S.sm, marginTop: S.sm }}>
             <Pressable
               style={[styles.smallBtn, { borderColor: C.accent }]}
-              onPress={() => {
-                if (draftName.trim()) {
-                  prefilled.current = false;
-                  onRename(draftName.trim());
-                }
-                setSwapping(false);
-              }}>
+              onPress={() => (draftName.trim() ? swapTo(draftName.trim()) : setSwapping(false))}>
               <Text style={T.body}>Use this</Text>
             </Pressable>
             <Pressable style={styles.smallBtn} onPress={() => setSwapping(false)}>
@@ -312,11 +330,16 @@ function SlotCard({
           </View>
         </View>
       ) : (
-        <Pressable onPress={() => setSwapping(true)} disabled={done > 0} style={{ marginTop: S.sm }}>
-          <Text style={[T.small, { color: done > 0 ? C.faint : C.muted }]}>
-            {done > 0 ? 'Long-press a set to delete it' : 'Machine taken? Swap exercise'}
-          </Text>
-        </Pressable>
+        <View style={styles.footRow}>
+          <Pressable onPress={() => setSwapping(true)} disabled={done > 0}>
+            <Text style={[T.small, { color: done > 0 ? C.faint : C.muted }]}>
+              {done > 0 ? 'Long-press a set to delete it' : 'Swap exercise'}
+            </Text>
+          </Pressable>
+          <Pressable onPress={async () => setPhoto((await takeExercisePhoto(db, name)) ?? photo)}>
+            <Text style={[T.small, { color: C.accent }]}>{photo ? 'Retake photo' : '+ Machine photo'}</Text>
+          </Pressable>
+        </View>
       )}
     </View>
   );
@@ -378,6 +401,10 @@ const styles = StyleSheet.create({
   rirOn: { backgroundColor: C.accent, borderColor: C.accent },
   save: { marginTop: S.md, backgroundColor: C.accent, borderRadius: R.md, paddingVertical: 16, alignItems: 'center' },
   saveText: { color: C.accentInk, fontSize: 17, fontWeight: '800' },
+  photo: { width: '100%', height: 190, borderRadius: R.md, marginTop: S.md, backgroundColor: C.surface2 },
+  altRow: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
+  altChip: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: R.sm, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.line },
+  footRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: S.md },
   smallBtn: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: R.sm, borderWidth: 1, borderColor: C.line },
   finish: { marginTop: S.xl, borderRadius: R.md, paddingVertical: 18, alignItems: 'center', borderWidth: 1, borderColor: C.done },
   finishText: { color: C.done, fontSize: 17, fontWeight: '800' },
