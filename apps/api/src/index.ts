@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { bearerAuth } from 'hono/bearer-auth';
+import { HTTPException } from 'hono/http-exception';
 import { logger } from 'hono/logger';
 import { z } from 'zod';
 
@@ -205,6 +206,7 @@ app.get('/v1/targets/today', async (c) => {
 });
 
 app.onError((err, c) => {
+  if (err instanceof HTTPException) return err.getResponse();
   if (err instanceof z.ZodError) return c.json({ error: 'invalid body', issues: err.issues }, 400);
   console.error(err);
   return c.json({ error: 'internal error' }, 500);

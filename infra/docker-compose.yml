@@ -12,7 +12,7 @@ services:
       PERSON: juan
       TARGET_KCAL: "2700"
     ports:
-      - "8787:8787" # reached from the phone over Tailscale (100.120.225.40:8787); bearer token required
+      - "8797:8787" # host 8797 (8787 is taken); phone uses 100.120.225.40:8797 over Tailscale; bearer token required
     networks: [proxied]
 networks:
   proxied:

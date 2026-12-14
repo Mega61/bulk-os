@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import { File, Paths } from 'expo-file-system';
 import { router, useFocusEffect } from 'expo-router';
 import * as Sharing from 'expo-sharing';
@@ -7,6 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { blockWeek, sessionForToday, targetFor, weekRule } from '@/domain/plan';
 import { BLOCK, SESSIONS, type SessionKey } from '@/domain/program';
+import { API_TOKEN, getMeta, loadTargets, OPENSCALE_WEBHOOK, syncWorkouts, type Targets } from '@/store/api';
 import type { WorkoutRow } from '@/store/db';
 import { C, R, S, T } from '@/ui/theme';
 
@@ -19,6 +21,19 @@ export default function Today() {
   const todayKey = sessionForToday();
   const [recent, setRecent] = useState<Recent[]>([]);
   const [open, setOpen] = useState<WorkoutRow | null>(null);
+  const [targets, setTargets] = useState<{ targets: Targets | null; offline: boolean } | null>(null);
+  const [sync, setSync] = useState('');
+
+  const runSync = useCallback(async () => {
+    setSync('Syncing…');
+    try {
+      const r = await syncWorkouts(db);
+      setSync(`Synced ${r.workouts} workouts · ${r.sets} sets`);
+    } catch (e) {
+      const last = await getMeta(db, 'last_sync');
+      setSync(`Offline (${(e as Error).message})${last ? ` · last sync ${last.slice(0, 16).replace('T', ' ')}` : ''}`);
+    }
+  }, [db]);
 
   useFocusEffect(
     useCallback(() => {
@@ -30,8 +45,10 @@ export default function Today() {
           ),
         );
         setOpen(await db.getFirstAsync<WorkoutRow>('SELECT * FROM workout WHERE finished_at IS NULL ORDER BY started_at DESC'));
+        setTargets(await loadTargets(db));
+        runSync();
       })();
-    }, [db]),
+    }, [db, runSync]),
   );
 
   const exportAll = async () => {
@@ -55,6 +72,8 @@ export default function Today() {
         {rule.lastSetFailure ? ' · last isolation set to failure' : ''}
       </Text>
       {rule.note ? <Text style={[T.small, { color: C.warn, marginTop: S.xs }]}>{rule.note}</Text> : null}
+
+      <TargetsCard data={targets} />
 
       {open ? (
         <Pressable style={[styles.card, styles.resume]} onPress={() => start(open.session_key as SessionKey)}>
@@ -96,10 +115,70 @@ export default function Today() {
         </View>
       ))}
 
+      <Text style={[T.small, styles.section]}>Connections</Text>
+      <Text style={T.small}>{sync || 'Not synced yet'}</Text>
+      <Pressable style={styles.ghost} onPress={runSync}>
+        <Text style={T.body}>Sync now</Text>
+      </Pressable>
+      <Pressable
+        style={styles.ghost}
+        onPress={async () => {
+          await Clipboard.setStringAsync(OPENSCALE_WEBHOOK);
+          setSync('Copied webhook URL: paste it in openScale sync → Webhook → URL');
+        }}>
+        <Text style={T.body}>Copy openScale webhook URL</Text>
+      </Pressable>
+      <Pressable
+        style={styles.ghost}
+        onPress={async () => {
+          await Clipboard.setStringAsync(`Bearer ${API_TOKEN}`);
+          setSync('Copied auth header: paste it in openScale sync → Webhook → Authorization');
+        }}>
+        <Text style={T.body}>Copy openScale auth header</Text>
+      </Pressable>
       <Pressable style={styles.ghost} onPress={exportAll}>
         <Text style={T.body}>Export log (JSON)</Text>
       </Pressable>
     </ScrollView>
+  );
+}
+
+function TargetsCard({ data }: { data: { targets: Targets | null; offline: boolean } | null }) {
+  const t = data?.targets;
+  if (!t) {
+    return (
+      <View style={styles.card}>
+        <Text style={T.small}>{data ? 'Targets unavailable: connect Tailscale and reopen' : 'Loading targets…'}</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.card}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Text style={T.small}>{"Today's food"}{data?.offline ? ' · offline copy' : ''}</Text>
+        <Text style={T.small}>{t.status}</Text>
+      </View>
+      <View style={styles.macros}>
+        <Macro label="kcal" value={t.kcal} />
+        <Macro label="protein" value={`${t.protein_g} g`} />
+        <Macro label="carbs" value={`${t.carbs_g} g`} />
+        <Macro label="fat" value={`${t.fat_g} g`} />
+      </View>
+      <Text style={[T.small, { marginTop: S.sm }]}>
+        {t.protein_per_meal_g} g protein × 4 meals
+        {t.trend_weight_kg ? ` · trend ${t.trend_weight_kg} kg` : ''}
+        {t.weekly_rate_kg !== null ? ` · ${t.weekly_rate_kg > 0 ? '+' : ''}${t.weekly_rate_kg} kg/wk` : ''}
+      </Text>
+    </View>
+  );
+}
+
+function Macro({ label, value }: { label: string; value: string | number }) {
+  return (
+    <View style={{ alignItems: 'flex-start' }}>
+      <Text style={T.num}>{value}</Text>
+      <Text style={T.small}>{label}</Text>
+    </View>
   );
 }
 
@@ -153,5 +232,6 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
   chip: { backgroundColor: C.surface, borderRadius: R.md, paddingVertical: 12, paddingHorizontal: 18, borderWidth: 1, borderColor: C.line },
   row: { paddingVertical: S.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
-  ghost: { marginTop: S.xl, padding: 14, borderRadius: R.md, borderWidth: 1, borderColor: C.line, alignItems: 'center' },
+  macros: { flexDirection: 'row', justifyContent: 'space-between', marginTop: S.sm },
+  ghost: { marginTop: S.md, padding: 14, borderRadius: R.md, borderWidth: 1, borderColor: C.line, alignItems: 'center' },
 });
