@@ -4,16 +4,22 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { blockWeek, plannedSet, restFor, targetFor, weekRule, workingSets } from '@/domain/plan';
+import { blockWeek, plannedSet, restFor, targetFor, workingSets } from '@/domain/plan';
+import { cardioLabel } from '@/domain/cardio';
 import { SESSIONS, type SessionKey, type Slot } from '@/domain/program';
+import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
 import { setMeta, syncWorkouts } from '@/store/api';
-import { newId, type SetRow, type WorkoutRow } from '@/store/db';
+import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
+import { clearPlan, defaultPlan, loadPlan } from '@/store/sessionPlan';
+import { loadUnits, saveUnit } from '@/store/units';
 import { nextSet, plannedLabel } from '@/surfaces/next';
 import { cancelRestEnd, refreshSurfaces, scheduleRestEnd } from '@/surfaces/notify';
+import { Button, Chip, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm } from '@/ui/kit';
+import { CardioSheet } from '@/ui/CardioSheet';
 import { C, F, R, S, T } from '@/ui/theme';
 
 type Last = Awaited<ReturnType<typeof lastPerformance>>;
@@ -24,60 +30,70 @@ export default function SessionScreen() {
   const { key, logPlanned } = useLocalSearchParams<{ key: SessionKey; logPlanned?: string }>();
   const session = SESSIONS[key];
   const week = blockWeek();
-  const rule = weekRule(week);
 
   const [workoutId, setWorkoutId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [sets, setSets] = useState<SetRow[]>([]);
+  const [order, setOrder] = useState<number[]>(() => defaultPlan(key).order);
   const [names, setNames] = useState<string[]>(() => session.slots.map((s) => s.exercise));
+  const [focus, setFocus] = useState<number | null>(null);
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const slotY = useRef<number[]>([]);
+  const slotY = useRef<Record<number, number>>({});
   const handledLog = useRef<string | null>(null);
+  const { sheet, confirm } = useConfirm();
+  const [units, setUnits] = useState<Record<string, Unit>>({});
+  const [cardio, setCardio] = useState<CardioRow[]>([]);
+  const [cardioOpen, setCardioOpen] = useState(false);
+  const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
 
   const doneFor = (i: number, list = sets) => list.filter((s) => s.slot_index === i).length;
-  const activeSlot = session.slots.findIndex((s, i) => doneFor(i) < targetFor(s, week).sets);
+  const isComplete = (i: number, list = sets) => doneFor(i, list) >= targetFor(session.slots[i], week).sets;
+  const autoActive = order.find((i) => !isComplete(i)) ?? null;
+  const active = focus !== null && !isComplete(focus) ? focus : autoActive;
+  const totalTarget = session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0);
 
-  // Resume an unfinished workout of this session, if any.
+  // Resume an unfinished workout of this session, or start from the preview's plan.
   useEffect(() => {
     (async () => {
+      const plan = await loadPlan(db, key);
+      setUnits(await loadUnits(db));
+      setOrder(plan.order);
       const open = await db.getFirstAsync<WorkoutRow>(
         'SELECT * FROM workout WHERE session_key = ? AND finished_at IS NULL ORDER BY started_at DESC',
         key,
       );
+      let rows: SetRow[] = [];
       if (open) {
         setWorkoutId(open.id);
-        const rows = await db.getAllAsync<SetRow>(
-          'SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index',
-          open.id,
-        );
+        rows = await db.getAllAsync<SetRow>('SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index', open.id);
         setSets(rows);
-        setNames((prev) => prev.map((n, i) => rows.find((r) => r.slot_index === i)?.exercise ?? n));
+        setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', open.id));
       }
+      setNames(session.slots.map((s, i) => rows.find((r) => r.slot_index === i)?.exercise ?? plan.names[i] ?? s.exercise));
+      const until = Number((await db.getFirstAsync<{ value: string }>("SELECT value FROM meta WHERE key = 'rest_until'"))?.value ?? 0);
+      if (open && until > Date.now()) setRest({ until, total: Math.round((until - Date.now()) / 1000) });
       setLoaded(true);
     })();
-  }, [db, key]);
+  }, [db, key, session.slots]);
 
   const ensureWorkout = async () => {
     if (workoutId) return workoutId;
     const id = newId();
-    await db.runAsync(
-      'INSERT INTO workout (id, session_key, block_week, started_at) VALUES (?, ?, ?, ?)',
-      id,
-      key,
-      week,
-      localStamp(),
-    );
+    await db.runAsync('INSERT INTO workout (id, session_key, block_week, started_at) VALUES (?, ?, ?, ?)', id, key, week, localStamp());
+    for (let i = 0; i < names.length; i++) {
+      if (names[i] !== session.slots[i].exercise) await setMeta(db, `swap:${id}:${i}`, names[i]);
+    }
     setWorkoutId(id);
     return id;
   };
 
   const scrollToSlot = (i: number) => {
     const y = slotY.current[i];
-    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
   };
 
-  const saveSet = async (slotIndex: number, weight: number, reps: number, rir: number | null) => {
+  const saveSet = async (slotIndex: number, weight: number, reps: number, rir: number | null, unit: Unit = 'kg', weightIn: number | null = null) => {
     const id = await ensureWorkout();
     const setIndex = doneFor(slotIndex);
     const row: Omit<SetRow, 'id'> = {
@@ -89,10 +105,12 @@ export default function SessionScreen() {
       reps,
       rir,
       created_at: localStamp(),
+      unit,
+      weight_in: weightIn,
     };
     const res = await db.runAsync(
-      `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       row.workout_id,
       row.slot_index,
       row.exercise,
@@ -101,6 +119,8 @@ export default function SessionScreen() {
       row.reps,
       row.rir,
       row.created_at,
+      unit,
+      weightIn,
     );
     const nextSets = [...sets, { id: res.lastInsertRowId, ...row }];
     setSets(nextSets);
@@ -111,18 +131,17 @@ export default function SessionScreen() {
     setRest({ until, total: secs });
     await setMeta(db, 'rest_until', String(until));
 
-    // Auto-advance once this exercise hits its target sets.
-    const slotDone = setIndex + 1 >= targetFor(session.slots[slotIndex], week).sets;
-    if (slotDone) {
-      const nextIdx = session.slots.findIndex((s, i) => doneFor(i, nextSets) < targetFor(s, week).sets);
-      if (nextIdx >= 0) setTimeout(() => scrollToSlot(nextIdx), 250);
+    if (isComplete(slotIndex, nextSets)) {
+      setFocus(null);
+      const nextIdx = order.find((i) => !isComplete(i, nextSets));
+      if (nextIdx !== undefined) setTimeout(() => scrollToSlot(nextIdx), 300);
     }
 
     const w = await db.getFirstAsync<WorkoutRow>('SELECT * FROM workout WHERE id = ?', id);
     const n = w ? await nextSet(db, w) : null;
     await scheduleRestEnd(
       secs,
-      n ? `${n.exercise} · set ${n.setNumber}/${n.setsTarget} · ${plannedLabel(n.planned)}` : 'All sets done: finish the session',
+      n ? `${n.exercise} · set ${n.setNumber}/${n.setsTarget} · ${plannedLabel(n.planned, n.unit)}` : 'All sets done: finish the session',
     );
     await refreshSurfaces(db);
   };
@@ -136,7 +155,9 @@ export default function SessionScreen() {
       const n = w ? await nextSet(db, w) : null;
       if (!n) return;
       if (n.planned.weight === null) return scrollToSlot(n.slotIndex);
-      await saveSet(n.slotIndex, n.planned.weight, n.planned.reps, n.planned.rir);
+      const u = n.unit;
+      const shown = showKg(n.planned.weight, u);
+      await saveSet(n.slotIndex, toKg(shown, u), n.planned.reps, n.planned.rir, u, shown);
       scrollToSlot(n.slotIndex);
     })();
     // saveSet reads current state; this only reacts to a new notification action.
@@ -144,22 +165,43 @@ export default function SessionScreen() {
   }, [logPlanned, loaded]);
 
   const deleteSet = (row: SetRow) =>
-    Alert.alert('Delete set?', `${row.weight_kg} kg × ${row.reps}`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          await db.runAsync('DELETE FROM workout_set WHERE id = ?', row.id);
-          setSets((prev) => prev.filter((s) => s.id !== row.id));
-          await refreshSurfaces(db);
-        },
+    confirm({
+      title: 'Delete this set?',
+      body: `${row.exercise} · ${row.weight_kg} kg × ${row.reps}`,
+      confirm: 'Delete set',
+      destructive: true,
+      onConfirm: async () => {
+        await db.runAsync('DELETE FROM workout_set WHERE id = ?', row.id);
+        setSets((prev) => prev.filter((s) => s.id !== row.id));
+        await refreshSurfaces(db);
       },
-    ]);
+    });
 
   const rename = async (i: number, n: string) => {
     setNames((prev) => prev.map((p, j) => (j === i ? n : p)));
     if (workoutId) await setMeta(db, `swap:${workoutId}:${i}`, n);
+  };
+
+  const changeUnit = async (exercise: string, u: Unit) => {
+    setUnits((prev) => ({ ...prev, [exercise]: u }));
+    await saveUnit(db, exercise, u);
+    await refreshSurfaces(db);
+  };
+
+  const openCardio = async () => {
+    await ensureWorkout();
+    setCardioOpen(true);
+  };
+  const reloadCardio = async () => {
+    const id = workoutId ?? (await db.getFirstAsync<{ id: string }>('SELECT id FROM workout WHERE session_key = ? AND finished_at IS NULL', key))?.id;
+    if (id) setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', id));
+  };
+
+  const skipRest = async () => {
+    setRest(null);
+    await setMeta(db, 'rest_until', '0');
+    await cancelRestEnd();
+    await refreshSurfaces(db);
   };
 
   const finish = async () => {
@@ -167,88 +209,193 @@ export default function SessionScreen() {
     await db.runAsync('UPDATE workout SET finished_at = ? WHERE id = ?', localStamp(), workoutId);
     await setMeta(db, 'rest_until', '0');
     await cancelRestEnd();
+    await clearPlan(db, key);
     await refreshSurfaces(db);
-    let synced = 'saved on the phone; it will sync later';
-    try {
-      await syncWorkouts(db);
-      synced = 'synced to the server';
-    } catch {}
-    Alert.alert('Session saved', `${sets.length} sets logged, ${synced}. Good work.`, [{ text: 'OK', onPress: () => router.back() }]);
+    syncWorkouts(db).catch(() => {});
+    router.replace(`/summary/${workoutId}`);
   };
 
-  const totalTarget = session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0);
+  const confirmFinish = () => {
+    const left = totalTarget - sets.length;
+    if (left <= 0) return finish();
+    confirm({
+      title: 'Finish early?',
+      body: `${left} planned sets left. What you logged is saved either way.`,
+      confirm: 'Finish session',
+      cancel: 'Keep training',
+      onConfirm: finish,
+    });
+  };
+
+  const allDone = autoActive === null;
 
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ title: `${session.name} · wk ${week}` }} />
+      <Stack.Screen options={{ title: `${session.name} · week ${week}` }} />
+      <View style={styles.header}>
+        <View style={styles.headerRow}>
+          <Text style={T.label}>
+            <Text style={{ color: C.text, fontFamily: F.display, fontSize: 18 }}>{sets.length}</Text> / {totalTarget} sets
+          </Text>
+          {rest ? <RestPill rest={rest} onSkip={skipRest} /> : <Text style={T.label}>{allDone ? 'All sets done' : 'Ready'}</Text>}
+        </View>
+        <ProgressBar value={sets.length} total={totalTarget} />
+      </View>
+
       <ScrollView ref={scrollRef} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-        <Text style={T.small}>
-          {rule.label} · compounds RIR {rule.compoundRir} · isolations RIR {rule.isolationRir} · {sets.length}/{totalTarget} sets
-        </Text>
-        {session.slots.map((slot, i) => (
-          <View key={i} onLayout={(e) => (slotY.current[i] = e.nativeEvent.layout.y)}>
-            <SlotCard
-              index={i}
-              slot={slot}
-              name={names[i]}
-              week={week}
-              active={i === activeSlot}
-              workoutId={workoutId}
-              logged={sets.filter((s) => s.slot_index === i)}
-              onRename={(n) => rename(i, n)}
-              onSave={saveSet}
-              onDelete={deleteSet}
-            />
+        {order.map((i) => {
+          const logged = sets.filter((s) => s.slot_index === i);
+          const slot = session.slots[i];
+          return (
+            <View key={i} onLayout={(e) => (slotY.current[i] = e.nativeEvent.layout.y)}>
+              {i === active ? (
+                <ActiveCard
+                  index={i}
+                  slot={slot}
+                  name={names[i]}
+                  week={week}
+                  workoutId={workoutId}
+                  logged={logged}
+                  unit={unitOf(names[i])}
+                  onUnit={(u) => changeUnit(names[i], u)}
+                  onRename={(n) => rename(i, n)}
+                  onSave={saveSet}
+                  onDelete={deleteSet}
+                />
+              ) : isComplete(i) ? (
+                <DoneRow slot={slot} name={names[i]} week={week} logged={logged} unit={unitOf(names[i])} onPress={() => setFocus(i)} onDelete={deleteSet} />
+              ) : (
+                <UpcomingRow
+                  slot={slot}
+                  name={names[i]}
+                  week={week}
+                  logged={logged}
+                  unit={unitOf(names[i])}
+                  onPress={() => {
+                    setFocus(i);
+                    setTimeout(() => scrollToSlot(i), 200);
+                  }}
+                />
+              )}
+            </View>
+          );
+        })}
+
+        <View style={styles.cardioHead}>
+          <Text style={T.title}>Cardio</Text>
+          <Button kind="tonal" icon="plus" label="Add cardio" onPress={openCardio} />
+        </View>
+        {cardio.map((c) => (
+          <View key={c.id} style={styles.cardioRow}>
+            <Icon name="heart-pulse" size={18} color={C.done} />
+            <Text style={[T.body, { flex: 1 }]}>{cardioLabel(c)}</Text>
           </View>
         ))}
-        <Pressable style={styles.finish} onPress={finish}>
-          <Text style={styles.finishText}>Finish session</Text>
-        </Pressable>
-      </ScrollView>
-      {rest ? (
-        <RestBar
-          rest={rest}
-          onDone={async () => {
-            setRest(null);
-            await setMeta(db, 'rest_until', '0');
-            await cancelRestEnd();
-            await refreshSurfaces(db);
-          }}
+
+        <Button
+          label={allDone ? 'Finish & see summary' : 'Finish session'}
+          kind={allDone ? 'filled' : 'outline'}
+          icon="flag-checkered"
+          size="lg"
+          style={{ marginTop: S.xl }}
+          onPress={confirmFinish}
         />
-      ) : null}
+      </ScrollView>
+      {sheet}
+      <CardioSheet visible={cardioOpen} workoutId={workoutId} onClose={() => setCardioOpen(false)} onSaved={reloadCardio} />
     </View>
   );
 }
 
-function SlotCard({
+function DoneRow({
+  slot,
+  name,
+  week,
+  logged,
+  unit,
+  onPress,
+  onDelete,
+}: {
+  slot: Slot;
+  name: string;
+  week: number;
+  logged: SetRow[];
+  unit: Unit;
+  onPress: () => void;
+  onDelete: (row: SetRow) => void;
+}) {
+  const t = targetFor(slot, week);
+  const best = logged.reduce((b, s) => (s.weight_kg * s.reps > b.weight_kg * b.reps ? s : b), logged[0]);
+  return (
+    <Pressable onPress={onPress} onLongPress={() => onDelete(logged[logged.length - 1])} style={styles.doneRow} android_ripple={{ color: C.lineSoft }}>
+      <Tally done={logged.length} total={t.sets} size="sm" />
+      <Text style={[T.body, { flex: 1, color: C.muted }]} numberOfLines={1}>
+        {name}
+      </Text>
+      <Text style={[T.label, { color: C.text }]}>
+        {fmtSet(best, unit)}
+        {best.rir !== null ? ` · ${best.rir}` : ''}
+      </Text>
+    </Pressable>
+  );
+}
+
+function UpcomingRow({ slot, name, week, logged, unit, onPress }: { slot: Slot; name: string; week: number; logged: SetRow[]; unit: Unit; onPress: () => void }) {
+  const db = useSQLiteContext();
+  const t = targetFor(slot, week);
+  const [last, setLast] = useState<Last>(undefined);
+  useEffect(() => {
+    lastPerformance(db, name).then(setLast);
+  }, [db, name]);
+  const plan = plannedSet(slot, week, logged, last?.sets);
+  return (
+    <Pressable onPress={onPress} style={styles.upRow} android_ripple={{ color: C.lineSoft }}>
+      <View style={[styles.prio, !slot.priority && { backgroundColor: C.surface3 }]} />
+      <View style={{ flex: 1 }}>
+        <Text style={T.bodyStrong} numberOfLines={1}>
+          {name}
+        </Text>
+        <Text style={T.caption}>
+          {t.sets} × {t.reps} · RIR {t.rir}
+          {logged.length ? ` · ${logged.length} done` : ''}
+        </Text>
+      </View>
+      <Text style={[T.label, { color: C.text }]}>{plan.weight !== null ? `${showKg(plan.weight, unit)} ${unit}` : ''}</Text>
+    </Pressable>
+  );
+}
+
+function ActiveCard({
   index,
   slot,
   name,
   week,
-  active,
   workoutId,
   logged,
+  unit,
+  onUnit,
   onRename,
   onSave,
   onDelete,
 }: {
+  unit: Unit;
+  onUnit: (u: Unit) => void;
   index: number;
   slot: Slot;
   name: string;
   week: number;
-  active: boolean;
   workoutId: string | null;
   logged: SetRow[];
   onRename: (n: string) => void;
-  onSave: (slotIndex: number, weight: number, reps: number, rir: number | null) => Promise<void>;
+  onSave: (slotIndex: number, weight: number, reps: number, rir: number | null, unit: Unit, weightIn: number) => Promise<void>;
   onDelete: (row: SetRow) => void;
 }) {
   const db = useSQLiteContext();
   const t = targetFor(slot, week);
   const [last, setLast] = useState<Last>(undefined);
-  const [swapping, setSwapping] = useState(false);
-  const [draftName, setDraftName] = useState(name);
   const [photo, setPhoto] = useState<string | null>(null);
+  const [swapping, setSwapping] = useState(false);
+  const [draftName, setDraftName] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -258,10 +405,12 @@ function SlotCard({
 
   // Inputs show the planned set; edits apply until the plan changes (a set is logged, history loads, swap).
   const plan = plannedSet(slot, week, logged, last?.sets);
-  const sig = `${logged.length}|${last?.date ?? ''}|${name}`;
+  const sig = `${logged.length}|${last?.date ?? ''}|${name}|${unit}`;
   const [edit, setEdit] = useState<{ sig: string; weight?: string; reps?: string; rir?: number | null }>({ sig: '' });
   const cur = edit.sig === sig ? edit : { sig };
-  const weight = cur.weight ?? (plan.weight !== null ? String(plan.weight) : '');
+  const prevLogged = logged.at(-1);
+  const planShown = prevLogged ? (prevLogged.unit === unit && prevLogged.weight_in != null ? prevLogged.weight_in : showKg(prevLogged.weight_kg, unit)) : plan.weight !== null ? showKg(plan.weight, unit) : null;
+  const weight = cur.weight ?? (planShown !== null ? String(planShown) : '');
   const reps = cur.reps ?? String(plan.reps);
   const rir = cur.rir !== undefined ? cur.rir : plan.rir;
   const setWeight = (v: string) => setEdit({ ...cur, sig, weight: v });
@@ -269,11 +418,12 @@ function SlotCard({
   const setRir = (v: number | null) => setEdit({ ...cur, sig, rir: v });
 
   const done = logged.length;
-  const complete = done >= t.sets;
   const w = parseFloat(weight.replace(',', '.'));
   const r = parseInt(reps, 10);
   const valid = !Number.isNaN(w) && !Number.isNaN(r) && r > 0;
-  const step = !Number.isNaN(w) && w < 30 ? 1 : 2.5;
+  const step = stepFor(Number.isNaN(w) ? 0 : w, unit);
+  const lastWorking = last ? workingSets(last.sets) : [];
+  const failureSet = t.lastSetFailure && done === t.sets - 1;
 
   const submit = async () => {
     if (!valid || saving) {
@@ -282,61 +432,62 @@ function SlotCard({
     }
     setSaving(true);
     try {
-      await onSave(index, w, r, rir);
+      await onSave(index, Math.round(toKg(w, unit) * 100) / 100, r, rir, unit, w);
     } finally {
       setSaving(false);
     }
   };
 
-  const swapTo = (n: string) => {
-    onRename(n);
-    setSwapping(false);
-  };
-
-  const lastWorking = last ? workingSets(last.sets) : [];
-
   return (
-    <View style={[styles.card, active && styles.cardActive, complete && styles.cardDone]}>
-      <View style={styles.cardHead}>
+    <View style={styles.active}>
+      <View style={styles.activeHead}>
         <View style={{ flex: 1 }}>
-          <Text style={T.h2} numberOfLines={2}>
-            {slot.priority ? <Text style={{ color: C.accent }}>▲ </Text> : null}
+          <Text style={T.headline} numberOfLines={2}>
             {name}
           </Text>
-          <Text style={[T.body, { color: C.muted, marginTop: 2 }]}>
-            {t.sets} × {t.reps} · RIR {t.rir}
-            {t.lastSetFailure ? ' · last set to failure' : ''}
+          <Text style={[T.label, { marginTop: 4 }]}>
+            Set <Text style={{ color: C.accent }}>{Math.min(done + 1, t.sets)}</Text> of {t.sets} · {t.reps} reps · RIR {t.rir}
+            {slot.priority ? ' · priority' : ''}
           </Text>
         </View>
-        <Text style={[T.num, { color: complete ? C.done : active ? C.accent : C.muted }]}>
-          {done}/{t.sets}
-        </Text>
+        <Tally done={done} total={t.sets} />
       </View>
 
       {photo ? <Image source={{ uri: photo }} style={styles.photo} contentFit="cover" /> : null}
-      {slot.note ? <Text style={[T.small, { color: C.warn, marginTop: S.xs }]}>{slot.note}</Text> : null}
-      {last ? (
-        <Text style={[T.small, { marginTop: S.xs }]}>
-          Last ({last.date}): {lastWorking.map((s) => `${s.weight_kg}×${s.reps}`).join(', ')}
+      {slot.note ? <Text style={[T.label, { color: C.warn, marginTop: S.sm }]}>{slot.note}</Text> : null}
+
+      <View style={styles.lastRow}>
+        <Text style={T.caption}>Last {last ? `(${last.date.slice(5)})` : ''}</Text>
+        <Text style={[T.label, { color: C.text, flex: 1, textAlign: 'right' }]} numberOfLines={1}>
+          {lastWorking.length ? lastWorking.map((s) => `${showKg(s.weight_kg, unit)}×${s.reps}`).join('  ') + (unit === 'lb' ? ' lb' : '') : 'No history yet'}
         </Text>
-      ) : null}
-      {!complete && done === 0 && plan.weight !== null ? (
-        <Text style={[T.small, { color: C.faint, marginTop: 2 }]}>Today: {plannedLabel(plan)} (from your best recent set)</Text>
+      </View>
+
+      {logged.length ? (
+        <View style={styles.loggedWrap}>
+          {logged.map((s) => (
+            <Pressable key={s.id} onLongPress={() => onDelete(s)} style={styles.loggedChip} accessibilityHint="Long-press to delete">
+              <Icon name="check" size={16} color={C.done} />
+              <Text style={T.bodyStrong}>{fmtSet(s, unit)}</Text>
+              {s.rir !== null ? <Text style={T.caption}>@{s.rir}</Text> : null}
+            </Pressable>
+          ))}
+        </View>
       ) : null}
 
-      {logged.map((s) => (
-        <Pressable key={s.id} onLongPress={() => onDelete(s)} style={styles.loggedRow}>
-          <Text style={[T.body, { color: C.done, width: 28 }]}>✓</Text>
-          <Text style={[T.body, { flex: 1 }]}>
-            {s.weight_kg} kg × {s.reps}
-          </Text>
-          <Text style={T.small}>{s.rir === null ? '' : `RIR ${s.rir}`}</Text>
-        </Pressable>
-      ))}
-
+      <View style={styles.unitRow}>
+        <Text style={T.label}>Weight in</Text>
+        <View style={styles.unitSeg}>
+          {(['kg', 'lb'] as Unit[]).map((u) => (
+            <Pressable key={u} onPress={() => onUnit(u)} style={[styles.unitBtn, unit === u && styles.unitOn]} accessibilityLabel={`Weight in ${u}`}>
+              <Text style={[T.bodyStrong, unit === u && { color: C.accentInk }]}>{u}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
       <View style={styles.entry}>
         <Stepper
-          label="kg"
+          label={unit}
           value={weight}
           onChange={setWeight}
           onStep={(d) => setWeight(String(Math.max(0, Math.round(((Number.isNaN(w) ? 0 : w) + d * step) * 10) / 10)))}
@@ -350,104 +501,68 @@ function SlotCard({
           keyboard="number-pad"
         />
       </View>
-      <View style={styles.rirRow}>
-        <Text style={[T.small, { width: 34 }]}>RIR</Text>
-        {[0, 1, 2, 3, 4, 5].map((n) => (
-          <Pressable key={n} onPress={() => setRir(rir === n ? null : n)} style={[styles.rirChip, rir === n && styles.rirOn]}>
-            <Text style={[T.body, { fontFamily: F.bold }, rir === n && { color: C.accentInk }]}>{n === 5 ? '5+' : n}</Text>
-          </Pressable>
-        ))}
+      <View style={{ marginTop: S.md }}>
+        <RirPicker value={rir} onChange={setRir} target={failureSet ? '0 · to failure' : t.rir} />
       </View>
-      <Pressable style={[styles.save, complete && styles.saveExtra, !valid && { opacity: 0.5 }]} onPress={submit}>
-        <Text style={[styles.saveText, complete && { color: C.text }]}>
-          {complete ? '+ Extra set' : valid ? `✓  ${w} kg × ${r}${rir !== null ? ` · RIR ${rir}` : ''}` : 'Set the weight'}
-        </Text>
-      </Pressable>
+      <Button
+        size="lg"
+        style={{ marginTop: S.md }}
+        disabled={!valid || saving}
+        icon="check-bold"
+        label={valid ? `Log ${w} ${unit} × ${r}${rir !== null ? ` · RIR ${rir}` : ''}` : 'Set the weight'}
+        onPress={submit}
+      />
 
       {swapping ? (
-        <View style={{ marginTop: S.sm }}>
-          <View style={styles.altRow}>
+        <View style={{ marginTop: S.md, gap: S.sm }}>
+          <View style={styles.alts}>
             {[slot.exercise, ...(slot.alts ?? [])]
               .filter((a) => a !== name)
               .map((a) => (
-                <Pressable key={a} style={styles.altChip} onPress={() => swapTo(a)}>
-                  <Text style={T.body}>{a}</Text>
-                </Pressable>
+                <Chip
+                  key={a}
+                  label={a}
+                  onPress={() => {
+                    onRename(a);
+                    setSwapping(false);
+                  }}
+                />
               ))}
           </View>
-          <Text style={[T.small, { marginVertical: S.xs }]}>…or type another exercise</Text>
           <TextInput
-            style={[styles.input, { textAlign: 'left', fontSize: 16 }]}
+            style={styles.nameInput}
             value={draftName}
             onChangeText={setDraftName}
-            placeholder="Exercise name"
+            placeholder="Or type another exercise"
             placeholderTextColor={C.faint}
+            onSubmitEditing={() => {
+              if (draftName.trim()) onRename(draftName.trim());
+              setSwapping(false);
+            }}
           />
-          <View style={{ flexDirection: 'row', gap: S.sm, marginTop: S.sm }}>
-            <Pressable
-              style={[styles.smallBtn, { borderColor: C.accent }]}
-              onPress={() => (draftName.trim() ? swapTo(draftName.trim()) : setSwapping(false))}>
-              <Text style={T.body}>Use this</Text>
-            </Pressable>
-            <Pressable style={styles.smallBtn} onPress={() => setSwapping(false)}>
-              <Text style={T.body}>Cancel</Text>
-            </Pressable>
-          </View>
         </View>
       ) : (
         <View style={styles.footRow}>
-          <Pressable onPress={() => setSwapping(true)} disabled={done > 0} hitSlop={8}>
-            <Text style={[T.small, { color: done > 0 ? C.faint : C.muted }]}>
-              {done > 0 ? 'Long-press a set to delete it' : 'Swap exercise'}
-            </Text>
-          </Pressable>
-          <Pressable onPress={async () => setPhoto((await takeExercisePhoto(db, name)) ?? photo)} hitSlop={8}>
-            <Text style={[T.small, { color: C.accent }]}>{photo ? 'Retake photo' : '+ Machine photo'}</Text>
-          </Pressable>
+          <Button
+            kind="text"
+            icon="swap-horizontal"
+            label={done > 0 ? 'Swap locked' : 'Swap'}
+            disabled={done > 0}
+            onPress={() => setSwapping(true)}
+          />
+          <Button
+            kind="text"
+            icon="camera-outline"
+            label={photo ? 'Retake photo' : 'Machine photo'}
+            onPress={async () => setPhoto((await takeExercisePhoto(db, name)) ?? photo)}
+          />
         </View>
       )}
     </View>
   );
 }
 
-function Stepper({
-  label,
-  value,
-  onChange,
-  onStep,
-  keyboard,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  onStep: (d: 1 | -1) => void;
-  keyboard: 'decimal-pad' | 'number-pad';
-}) {
-  return (
-    <View style={styles.stepper}>
-      <Pressable style={styles.stepBtn} onPress={() => onStep(-1)} hitSlop={6}>
-        <Text style={styles.stepTxt}>−</Text>
-      </Pressable>
-      <View style={{ flex: 1, alignItems: 'center' }}>
-        <TextInput
-          style={styles.stepInput}
-          value={value}
-          onChangeText={onChange}
-          keyboardType={keyboard}
-          selectTextOnFocus
-          placeholder="–"
-          placeholderTextColor={C.faint}
-        />
-        <Text style={T.small}>{label}</Text>
-      </View>
-      <Pressable style={styles.stepBtn} onPress={() => onStep(1)} hitSlop={6}>
-        <Text style={styles.stepTxt}>+</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function RestBar({ rest, onDone }: { rest: { until: number; total: number }; onDone: () => void }) {
+function RestPill({ rest, onSkip }: { rest: { until: number; total: number }; onSkip: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   const buzzed = useRef(false);
   useEffect(() => {
@@ -461,16 +576,20 @@ function RestBar({ rest, onDone }: { rest: { until: number; total: number }; onD
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
   }, [left]);
-  const pct = 1 - left / rest.total;
   return (
-    <Pressable style={styles.restBar} onPress={onDone}>
-      <View style={[styles.restFill, { width: `${pct * 100}%` }]} />
-      <Text style={[T.num, { color: left === 0 ? C.accent : C.text }]}>
-        {left === 0 ? 'Go: next set' : `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
+    <Pressable onPress={onSkip} style={[styles.restPill, left === 0 && { backgroundColor: C.accent }]} accessibilityLabel="Skip rest">
+      <Icon name={left === 0 ? 'play' : 'timer-outline'} size={18} color={left === 0 ? C.accentInk : C.text} />
+      <Text style={[styles.restText, left === 0 && { color: C.accentInk }]}>
+        {left === 0 ? 'Go' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
       </Text>
-      <Text style={T.small}>tap to dismiss</Text>
+      {left > 0 ? <Text style={T.caption}>skip</Text> : null}
     </Pressable>
   );
+}
+
+function fmtSet(s: SetRow, unit: Unit) {
+  if (s.unit === 'lb' && s.weight_in != null) return `${s.weight_in} lb×${s.reps}`;
+  return unit === 'lb' ? `${showKg(s.weight_kg, 'lb')} lb×${s.reps}` : `${s.weight_kg}×${s.reps}`;
 }
 
 function localStamp() {
@@ -480,52 +599,45 @@ function localStamp() {
 }
 
 const styles = StyleSheet.create({
-  page: { padding: S.lg, paddingBottom: 160 },
-  card: { marginTop: S.lg, backgroundColor: C.surface, borderRadius: R.lg, padding: S.lg, borderWidth: 1, borderColor: C.line },
-  cardActive: { borderColor: C.accent, borderWidth: 2 },
-  cardDone: { borderColor: C.done, opacity: 0.85 },
-  cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: S.md },
-  photo: { width: '100%', height: 190, borderRadius: R.md, marginTop: S.md, backgroundColor: C.surface2 },
-  loggedRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
-  entry: { flexDirection: 'row', gap: S.md, marginTop: S.md },
-  stepper: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface2, borderRadius: R.md, borderWidth: 1, borderColor: C.line, paddingVertical: 6 },
-  stepBtn: { width: 46, height: 52, alignItems: 'center', justifyContent: 'center' },
-  stepTxt: { color: C.text, fontSize: 28, fontFamily: F.semibold },
-  stepInput: { color: C.text, fontSize: 26, fontFamily: F.display, textAlign: 'center', minWidth: 60, padding: 0 },
-  input: {
-    backgroundColor: C.surface2,
+  header: { paddingHorizontal: S.lg, paddingBottom: S.md, gap: S.sm, backgroundColor: C.bg, borderBottomWidth: 1, borderBottomColor: C.lineSoft },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 40 },
+  page: { padding: S.lg, paddingBottom: 64, gap: S.sm },
+  doneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.md,
+    minHeight: 52,
+    paddingHorizontal: S.md,
     borderRadius: R.md,
-    color: C.text,
-    fontSize: 24,
-    fontFamily: F.bold,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: C.line,
+    backgroundColor: C.surface,
   },
-  rirRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: S.md },
-  rirChip: { flex: 1, paddingVertical: 12, borderRadius: R.sm, backgroundColor: C.surface2, alignItems: 'center', borderWidth: 1, borderColor: C.line },
-  rirOn: { backgroundColor: C.accent, borderColor: C.accent },
-  save: { marginTop: S.md, backgroundColor: C.accent, borderRadius: R.md, paddingVertical: 18, alignItems: 'center' },
-  saveExtra: { backgroundColor: C.surface2, paddingVertical: 12 },
-  saveText: { color: C.accentInk, fontSize: 18, fontFamily: F.display },
-  altRow: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
-  altChip: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: R.sm, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.line },
-  footRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: S.md },
-  smallBtn: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: R.sm, borderWidth: 1, borderColor: C.line },
-  finish: { marginTop: S.xl, borderRadius: R.md, paddingVertical: 18, alignItems: 'center', borderWidth: 1, borderColor: C.done },
-  finishText: { color: C.done, fontSize: 17, fontFamily: F.display },
-  restBar: {
-    position: 'absolute',
-    left: S.lg,
-    right: S.lg,
-    bottom: S.xl,
-    backgroundColor: C.surface2,
-    borderRadius: R.lg,
-    padding: S.lg,
-    overflow: 'hidden',
+  upRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.md,
+    minHeight: 60,
+    paddingHorizontal: S.md,
+    borderRadius: R.md,
     borderWidth: 1,
-    borderColor: C.line,
+    borderColor: C.lineSoft,
   },
-  restFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#C8F25A22' },
+  prio: { width: 4, height: 28, borderRadius: 2, backgroundColor: C.accent },
+  active: { backgroundColor: C.surface, borderRadius: R.lg, padding: S.lg, borderWidth: 2, borderColor: C.accent },
+  activeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: S.md },
+  photo: { width: '100%', height: 150, borderRadius: R.md, marginTop: S.md, backgroundColor: C.surface2 },
+  lastRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, marginTop: S.md, paddingTop: S.md, borderTopWidth: 1, borderTopColor: C.lineSoft },
+  loggedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
+  loggedChip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
+  entry: { flexDirection: 'row', gap: S.md, marginTop: S.sm },
+  unitRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: S.md },
+  unitSeg: { flexDirection: 'row', backgroundColor: C.surface2, borderRadius: R.sm, padding: 2 },
+  unitBtn: { minWidth: 52, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 6 },
+  unitOn: { backgroundColor: C.accent },
+  cardioHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: S.xl },
+  cardioRow: { flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 44, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: C.surface },
+  alts: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
+  nameInput: { backgroundColor: C.surface2, borderRadius: R.md, color: C.text, fontFamily: F.regular, fontSize: 16, paddingHorizontal: S.md, minHeight: 48 },
+  footRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: S.sm },
+  restPill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: S.md, borderRadius: R.pill, backgroundColor: C.surface3 },
+  restText: { fontFamily: F.display, fontSize: 20, color: C.text, fontVariant: ['tabular-nums'] },
 });

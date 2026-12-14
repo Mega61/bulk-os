@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { blockWeek, plannedSet, sessionForToday, targetFor, weekRule, type Planned } from '@/domain/plan';
 import { SESSIONS, type SessionKey } from '@/domain/program';
 import { getMeta } from '@/store/api';
+import { showKg, type Unit } from '@/domain/units';
 import type { SetRow, WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
 
@@ -16,6 +17,7 @@ export type NextSet = {
   planned: Planned;
   totalDone: number;
   totalTarget: number;
+  unit: Unit;
 };
 
 /** The open (unfinished) workout, if any. */
@@ -47,6 +49,7 @@ export async function nextSet(db: SQLiteDatabase, w: WorkoutRow): Promise<NextSe
       planned: plannedSet(slot, week, logged, last?.sets),
       totalDone: rows.length,
       totalTarget,
+      unit: ((await getMeta(db, `unit:${exercise}`)) as Unit) ?? 'kg',
     };
   }
   return null;
@@ -54,8 +57,8 @@ export async function nextSet(db: SQLiteDatabase, w: WorkoutRow): Promise<NextSe
 
 export type Snapshot = { title: string; line1: string; line2: string; url: string; active: boolean };
 
-export function plannedLabel(p: Planned) {
-  return `${p.weight !== null ? `${p.weight} kg × ` : ''}${p.reps} · RIR ${p.rir}`;
+export function plannedLabel(p: Planned, unit: Unit = 'kg') {
+  return `${p.weight !== null ? `${showKg(p.weight, unit)} ${unit} × ` : ''}${p.reps} · RIR ${p.rir}`;
 }
 
 /** What the widget and the workout notification should show right now. */
@@ -70,7 +73,7 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
     return {
       title: `${name} · ${n.totalDone}/${n.totalTarget} sets`,
       line1: `${n.exercise} · set ${n.setNumber}/${n.setsTarget}`,
-      line2: `${plannedLabel(n.planned)}${restLeft > 0 ? ` · rest until ${new Date(restUntil).toTimeString().slice(0, 5)}` : ''}`,
+      line2: `${plannedLabel(n.planned, n.unit)}${restLeft > 0 ? ` · rest until ${new Date(restUntil).toTimeString().slice(0, 5)}` : ''}`,
       url: `bulkos://session/${w.session_key}`,
       active: true,
     };
@@ -85,8 +88,8 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   return {
     title: `${SESSIONS[key].name} today`,
     line1: `Week ${week} · ${rule.label} · RIR ${rule.compoundRir}`,
-    line2: food || 'Tap to start',
-    url: `bulkos://session/${key}`,
+    line2: food || 'Tap to preview',
+    url: `bulkos://preview/${key}`,
     active: false,
   };
 }

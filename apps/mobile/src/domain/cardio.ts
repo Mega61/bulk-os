@@ -1,0 +1,29 @@
+// Cardio as the gym's machines describe it. Fields per machine; values are what the console shows.
+export type CardioKind = 'stairmaster' | 'treadmill' | 'bike' | 'elliptical' | 'other';
+export type CardioField = 'minutes' | 'speed' | 'incline' | 'level' | 'distance_km';
+
+export const CARDIO: Record<CardioKind, { name: string; icon: string; fields: CardioField[] }> = {
+  stairmaster: { name: 'Stairmaster', icon: 'stairs', fields: ['minutes', 'level'] },
+  treadmill: { name: 'Treadmill', icon: 'run', fields: ['minutes', 'speed', 'incline'] },
+  bike: { name: 'Bike', icon: 'bike', fields: ['minutes', 'level', 'distance_km'] },
+  elliptical: { name: 'Elliptical', icon: 'run-fast', fields: ['minutes', 'level'] },
+  other: { name: 'Other', icon: 'heart-pulse', fields: ['minutes'] },
+};
+
+export const FIELD: Record<CardioField, { label: string; unit: string; step: number; def: number; keyboard: 'decimal-pad' | 'number-pad' }> = {
+  minutes: { label: 'Time', unit: 'min', step: 5, def: 15, keyboard: 'number-pad' },
+  speed: { label: 'Speed', unit: 'km/h', step: 0.5, def: 6, keyboard: 'decimal-pad' },
+  incline: { label: 'Incline', unit: '%', step: 1, def: 8, keyboard: 'decimal-pad' },
+  level: { label: 'Level', unit: 'lvl', step: 1, def: 8, keyboard: 'number-pad' },
+  distance_km: { label: 'Distance', unit: 'km', step: 0.5, def: 5, keyboard: 'decimal-pad' },
+};
+
+export function cardioLabel(c: { kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null }) {
+  const k = CARDIO[c.kind as CardioKind] ?? CARDIO.other;
+  const parts = [`${c.minutes} min`];
+  if (c.speed !== null) parts.push(`${c.speed} km/h`);
+  if (c.incline !== null) parts.push(`${c.incline}% incline`);
+  if (c.level !== null) parts.push(`level ${c.level}`);
+  if (c.distance_km !== null) parts.push(`${c.distance_km} km`);
+  return `${k.name} · ${parts.join(' · ')}`;
+}

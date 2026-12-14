@@ -66,8 +66,8 @@ export async function scheduleReminders() {
       identifier: `train-${day}`,
       content: {
         title: `${SESSIONS[key].name} today 💪`,
-        body: 'Tap to start: your sets and loads are ready.',
-        data: { url: `bulkos://session/${key}` },
+        body: 'Tap to preview: your sets and loads are ready.',
+        data: { url: `bulkos://preview/${key}` },
       },
       // expo weekday: 1 = Sunday … 7 = Saturday
       trigger: { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday: day + 1, ...TRAIN_TIME, channelId: 'reminders' },

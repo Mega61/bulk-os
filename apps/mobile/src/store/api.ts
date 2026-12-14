@@ -65,3 +65,13 @@ export async function loadTargets(db: SQLiteDatabase): Promise<{ targets: Target
     return { targets: cached ? (JSON.parse(cached) as Targets) : null, offline: true };
   }
 }
+
+export type WeightPoint = { day: string; weight: number; trend: number };
+
+export async function loadWeights(days = 120): Promise<{ series: WeightPoint[]; weekly_rate_kg: number | null } | null> {
+  try {
+    return await request(`/v1/weights?days=${days}`);
+  } catch {
+    return null;
+  }
+}
