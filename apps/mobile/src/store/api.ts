@@ -25,7 +25,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export async function getMeta(db: SQLiteDatabase, key: string) {
   return (await db.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', key))?.value ?? null;
 }
-async function setMeta(db: SQLiteDatabase, key: string, value: string) {
+export async function setMeta(db: SQLiteDatabase, key: string, value: string) {
   await db.runAsync('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
 }
 
