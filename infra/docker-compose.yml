@@ -3,6 +3,8 @@
 #   API_TOKEN=<long random token>
 #   GEMINI_API_KEY=<key from aistudio.google.com>   (food photo + label reading)
 #   GEMINI_MODEL=<optional model id override>
+#   TANDOOR_URL=https://tandoor.kumaforce.com   (recipes + ingredient nutrition live in Tandoor)
+#   TANDOOR_TOKEN=<token from POST /api-token-auth/>
 services:
   api:
     image: ghcr.io/mega61/bulk-os-api:latest
