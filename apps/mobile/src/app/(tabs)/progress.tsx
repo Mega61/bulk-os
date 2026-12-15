@@ -80,7 +80,7 @@ export default function Progress() {
           onPress={async () => {
             try {
               const r = await syncWorkouts(db);
-              setMsg(`Synced ${r.workouts} workouts · ${r.sets} sets · ${r.cardio ?? 0} cardio · ${r.photos} new photos`);
+              setMsg(`Synced ${r.workouts} workouts · ${r.sets} sets · ${r.cardio ?? 0} cardio · photos ${r.photos} · ${r.meals ?? 'no'} meals`);
             } catch (e) {
               setMsg(`Offline: ${(e as Error).message}`);
             }

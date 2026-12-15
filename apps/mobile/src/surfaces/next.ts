@@ -5,6 +5,7 @@ import { SESSIONS, type SessionKey } from '@/domain/program';
 import { getMeta } from '@/store/api';
 import { showKg, type Unit } from '@/domain/units';
 import type { SetRow, WorkoutRow } from '@/store/db';
+import { dayTotals } from '@/store/food';
 import { lastPerformance } from '@/store/history';
 
 export type NextSet = {
@@ -104,7 +105,8 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   const rule = weekRule(week);
   const targets = await getMeta(db, 'targets');
   const t = targets ? (JSON.parse(targets) as { protein_g: number; trend_weight_kg: number | null }) : null;
-  const food = t ? `Protein ${t.protein_g} g${t.trend_weight_kg ? ` · ${t.trend_weight_kg} kg` : ''}` : '';
+  const eaten = await dayTotals(db);
+  const food = t ? `Protein ${Math.round(eaten.protein_g)}/${t.protein_g} g · ${Math.round(eaten.kcal)} kcal` : '';
   const kicker = `WEEK ${week} · ${rule.label.toUpperCase()}`;
   if (!key) return { mode: 'rest', active: false, kicker, title: 'Rest day', line1: 'Eat, sleep, grow', line2: food, progress: 0, url: 'bulkos://', action: '', actionUrl: '' };
   const s = SESSIONS[key];

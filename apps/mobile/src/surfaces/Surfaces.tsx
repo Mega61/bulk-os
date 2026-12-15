@@ -4,7 +4,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
-import { ACTION_LOG, refreshSurfaces, scheduleReminders, setupNotifications } from './notify';
+import { ACTION_LOG, refreshSurfaces, scheduleMealReminders, scheduleReminders, setupNotifications } from './notify';
 
 function pathFromUrl(url: string) {
   return '/' + url.replace(/^bulkos:\/\//, '').replace(/^\/+/, '');
@@ -20,10 +20,14 @@ export function Surfaces() {
     (async () => {
       await setupNotifications();
       await scheduleReminders();
+      await scheduleMealReminders(db);
       await refreshSurfaces(db);
     })().catch((e) => console.warn('surfaces setup failed', e));
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') refreshSurfaces(db).catch(() => {});
+      if (s === 'active') {
+        refreshSurfaces(db).catch(() => {});
+        scheduleMealReminders(db).catch(() => {});
+      }
     });
     return () => sub.remove();
   }, [db]);
