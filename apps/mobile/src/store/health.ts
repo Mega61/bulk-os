@@ -144,14 +144,16 @@ export async function syncHealth(db: SQLiteDatabase): Promise<HealthSummary | nu
   sleepFrom.setHours(-12);
   const sleep = await sleeps(sleepFrom, new Date());
 
-  if (API_URL) {
+  const withData = days.filter((d) => d.steps || d.hr_avg || d.resting_hr || d.hrv_ms);
+  if (API_URL && (withData.length || sleep.length)) {
     const res = await fetch(`${API_URL}/v1/sync/health`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_TOKEN}` },
-      body: JSON.stringify({ days: days.filter((d) => d.steps || d.hr_avg || d.resting_hr || d.hrv_ms), sleep }),
+      body: JSON.stringify({ days: withData, sleep }),
       signal: AbortSignal.timeout(30000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // Only an actual upload ends the 90-day backfill: an empty Health Connect (Samsung not sharing yet) retries it.
     await setMeta(db, 'health_synced', new Date().toISOString());
   }
 
