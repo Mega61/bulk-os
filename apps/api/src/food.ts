@@ -6,7 +6,7 @@ import { pool } from './db.js';
 // Vision provider: Gemini via the plain generateContent REST call. The model only lists what it
 // sees (items, grams, typical macros per 100 g); the phone does the arithmetic and the user confirms.
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY ?? '';
-const GEMINI_MODEL = process.env.GEMINI_MODEL ?? 'gemini-2.5-flash';
+const GEMINI_MODEL = process.env.GEMINI_MODEL ?? 'gemini-3.8-flash';
 
 const Per100 = {
   kcal: { type: 'number' },
@@ -124,9 +124,10 @@ export function foodRoutes(app: Hono) {
     if (file.size > 8 * 1024 * 1024) return c.json({ error: 'photo too large (max 8 MB)' }, 413);
     const buf = Buffer.from(await file.arrayBuffer());
     const extra = hint ? `\nThe user says: "${hint}".` : '';
+    const mime = file.type.startsWith('image/') ? file.type : 'image/jpeg';
     try {
-      if (kind === 'label') return c.json(LabelOut.parse(await gemini(buf, file.type || 'image/jpeg', LABEL_PROMPT + extra, LABEL_SCHEMA)));
-      return c.json(MealOut.parse(await gemini(buf, file.type || 'image/jpeg', MEAL_PROMPT + extra, MEAL_SCHEMA)));
+      if (kind === 'label') return c.json(LabelOut.parse(await gemini(buf, mime, LABEL_PROMPT + extra, LABEL_SCHEMA)));
+      return c.json(MealOut.parse(await gemini(buf, mime, MEAL_PROMPT + extra, MEAL_SCHEMA)));
     } catch (e) {
       console.error('food/analyze', e);
       return c.json({ error: 'could not read the photo' }, 502);

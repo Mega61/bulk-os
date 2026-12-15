@@ -1,3 +1,4 @@
+import { File as FsFile } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { GENERIC, totals, type FoodDef, type Item, type SlotKey } from '@/domain/food';
@@ -119,7 +120,8 @@ export async function analyzePhoto(uri: string, kind: 'label', hint?: string): P
 export async function analyzePhoto(uri: string, kind: 'meal' | 'label', hint = '') {
   if (!API_URL) throw new Error('Server not configured');
   const form = new FormData();
-  form.append('file', { uri, name: 'photo.jpg', type: 'image/jpeg' } as unknown as Blob);
+  // expo/fetch only takes Blob-like parts; expo-file-system's File is one (the { uri, name, type } trick is gone).
+  form.append('file', new FsFile(uri) as unknown as Blob);
   form.append('kind', kind);
   form.append('hint', hint);
   let res: Response;
