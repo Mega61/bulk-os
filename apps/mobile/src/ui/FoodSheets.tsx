@@ -188,6 +188,48 @@ export function QuickAddSheet({ slot, onPick, onClose }: { slot: SlotKey; onPick
   );
 }
 
+/** After scanning a label: pick the item it really was in a meal already logged today (grams are kept). */
+export function ApplyLabelSheet({
+  food,
+  meals,
+  onApply,
+  onClose,
+}: {
+  food: FoodDef;
+  meals: Meal[];
+  onApply: (meal: Meal, index: number) => void;
+  onClose: () => void;
+}) {
+  const words = food.name.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+  const looksLike = (n: string) => words.some((w) => n.toLowerCase().includes(w.slice(0, 5)));
+  return (
+    <Sheet onClose={onClose} tall>
+      <Text style={T.title}>Used it today?</Text>
+      <Text style={[T.caption, { marginTop: 2 }]} numberOfLines={1}>
+        Replace an item with {food.name}
+      </Text>
+      <ScrollView style={{ marginTop: S.md }}>
+        {meals.map((m) =>
+          m.items.map((it, i) => (
+            <Pressable key={`${m.id}:${i}`} style={styles.pickRow} onPress={() => onApply(m, i)} android_ripple={{ color: C.lineSoft }}>
+              <View style={{ flex: 1 }}>
+                <Text style={T.bodyStrong} numberOfLines={1}>
+                  {it.name}
+                </Text>
+                <Text style={T.caption}>
+                  {SLOTS.find((s) => s.key === m.slot)?.name} · {it.grams} g · {r0((it.kcal * it.grams) / 100)} → {r0((food.kcal * it.grams) / 100)} kcal
+                </Text>
+              </View>
+              {looksLike(it.name) ? <Icon name="swap-horizontal" color={C.accent} /> : <Icon name="swap-horizontal" color={C.faint} />}
+            </Pressable>
+          )),
+        )}
+      </ScrollView>
+      <Button label="Not today" kind="outline" size="lg" style={{ marginTop: S.md }} onPress={onClose} />
+    </Sheet>
+  );
+}
+
 /** Confirm what the label photo said, per 100 g. */
 export function LabelSheet({ guess, onSave, onClose }: { guess: FoodDef; onSave: (f: FoodDef) => void; onClose: () => void }) {
   const [name, setName] = useState(guess.name);

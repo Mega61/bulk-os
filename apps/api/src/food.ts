@@ -23,7 +23,7 @@ const MEAL_SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
-        properties: { name: { type: 'string' }, grams: { type: 'number' }, ...Per100 },
+        properties: { name: { type: 'string' }, grams: { type: 'number' }, match: { type: 'string' }, ...Per100 },
         required: ['name', 'grams', 'kcal', 'protein_g', 'carbs_g', 'fat_g'],
       },
     },
@@ -49,7 +49,15 @@ If the label only shows per serving, convert to per 100 g using the serving size
 
 const MealOut = z.object({
   items: z.array(
-    z.object({ name: z.string(), grams: z.number(), kcal: z.number(), protein_g: z.number(), carbs_g: z.number(), fat_g: z.number() }),
+    z.object({
+      name: z.string(),
+      grams: z.number(),
+      match: z.string().nullable().optional(),
+      kcal: z.number(),
+      protein_g: z.number(),
+      carbs_g: z.number(),
+      fat_g: z.number(),
+    }),
   ),
 });
 const LabelOut = z.object({
@@ -121,10 +129,21 @@ export function foodRoutes(app: Hono) {
     const file = form.file;
     const kind = String(form.kind ?? 'meal');
     const hint = String(form.hint ?? '').slice(0, 300);
+    // The user's own foods (scanned labels, recipes, cooked batches): the model names one when it sees it.
+    let pantry: string[] = [];
+    try {
+      pantry = z.array(z.string().max(120)).max(200).parse(JSON.parse(String(form.pantry ?? '[]')));
+    } catch {
+      pantry = [];
+    }
     if (!(file instanceof File)) return c.json({ error: 'file is required' }, 400);
     if (file.size > 8 * 1024 * 1024) return c.json({ error: 'photo too large (max 8 MB)' }, 413);
     const buf = Buffer.from(await file.arrayBuffer());
-    const extra = hint ? `\nThe user says: "${hint}".` : '';
+    const own = pantry.length
+      ? `\nThe user's own foods (scanned packages and home recipes):\n${pantry.map((p) => `- ${p}`).join('\n')}\n` +
+        'If an item on the plate is one of these (same kind of food, e.g. chopped sausage vs a sausage package, chia pudding vs a chia pudding recipe), set "match" to that exact name. Otherwise set "match" to an empty string.'
+      : '';
+    const extra = (hint ? `\nThe user says: "${hint}".` : '') + (kind === 'meal' ? own : '');
     const mime = file.type.startsWith('image/') ? file.type : 'image/jpeg';
     try {
       if (kind === 'label') return c.json(LabelOut.parse(await gemini(buf, mime, LABEL_PROMPT + extra, LABEL_SCHEMA)));
