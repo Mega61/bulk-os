@@ -1,8 +1,11 @@
 import { Image } from 'expo-image';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { DEMOS } from '@/domain/demos';
 
 import type { Unit } from '@/domain/units';
 
+import { Demo } from './Demo';
 import { Button, Chip, UnitSwitch } from './kit';
 import { C, R, S, T } from './theme';
 
@@ -35,9 +38,23 @@ export function ExerciseSheet({
       <Pressable style={styles.scrim} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={() => {}}>
           <View style={styles.handle} />
+          <ScrollView>
           <Text style={T.title} numberOfLines={2}>
             {name}
           </Text>
+          {DEMOS[name] ? (
+            <>
+              <Demo exercise={name} style={styles.demo} />
+              <View style={{ gap: 6, marginTop: S.md }}>
+                {DEMOS[name].cues.map((c, i) => (
+                  <View key={i} style={styles.cue}>
+                    <Text style={[T.label, styles.cueNum]}>{i + 1}</Text>
+                    <Text style={[T.body, { flex: 1 }]}>{c}</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          ) : null}
 
           <View style={styles.row}>
             <Text style={T.bodyStrong}>Weight unit</Text>
@@ -61,6 +78,7 @@ export function ExerciseSheet({
           )}
 
           <Button label="Done" kind="outline" size="lg" style={{ marginTop: S.xl }} onPress={onClose} />
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -69,7 +87,10 @@ export function ExerciseSheet({
 
 const styles = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: '#000000A6', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: S.xl, paddingTop: S.md, paddingBottom: 48 },
+  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: S.xl, paddingTop: S.md, paddingBottom: 48, maxHeight: '92%' },
+  demo: { width: '100%', aspectRatio: 4 / 3, marginTop: S.md },
+  cue: { flexDirection: 'row', gap: S.sm, alignItems: 'flex-start' },
+  cueNum: { width: 18, color: C.faint },
   handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: S.lg },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: S.lg, minHeight: 56 },
   thumb: { width: 96, height: 64, borderRadius: R.md },

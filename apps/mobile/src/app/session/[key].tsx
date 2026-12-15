@@ -442,14 +442,14 @@ function ActiveCard({
     <View style={styles.active}>
       <View style={styles.rail} />
       <View style={styles.activeHead}>
-        <View style={{ flex: 1 }}>
+        <Pressable style={{ flex: 1 }} onPress={() => setMenu(true)} accessibilityHint="Shows how to do it">
           <Text style={T.headline} numberOfLines={2}>
             {name}
           </Text>
           <Text style={[T.bodyStrong, { color: C.muted, marginTop: 2 }]}>
             Set <Text style={{ color: C.text }}>{Math.min(done + 1, t.sets)}</Text> of {t.sets} · {t.reps} reps · RIR {failureSet ? '0' : t.rir}
           </Text>
-        </View>
+        </Pressable>
         <Pressable onPress={() => setMenu(true)} style={styles.moreBtn} accessibilityLabel={`Options for ${name}`}>
           <Icon name="dots-vertical" color={C.muted} />
         </Pressable>

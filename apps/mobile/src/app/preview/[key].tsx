@@ -11,6 +11,7 @@ import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { defaultPlan, loadPlan, savePlan, type SessionPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
+import { Demo, hasDemo } from '@/ui/Demo';
 import { ExerciseSheet } from '@/ui/ExerciseSheet';
 import { Button, Chip, Icon } from '@/ui/kit';
 import { C, F, R, S, T } from '@/ui/theme';
@@ -111,8 +112,14 @@ export default function Preview() {
             const best = lw.length ? lw.reduce((b, s) => (s.weight_kg * s.reps > b.weight_kg * b.reps ? s : b), lw[0]) : null;
             return (
               <View key={i} style={styles.row}>
-                {photos[i] ? <Image source={{ uri: photos[i]! }} style={styles.thumb} contentFit="cover" /> : null}
-                <View style={{ flex: 1 }}>
+                <Pressable onPress={() => setMenu(i)} accessibilityLabel={`How to: ${nameOf(i)}`}>
+                  {photos[i] ? (
+                    <Image source={{ uri: photos[i]! }} style={styles.thumb} contentFit="cover" />
+                  ) : hasDemo(nameOf(i)) ? (
+                    <Demo exercise={nameOf(i)} still style={styles.thumb} />
+                  ) : null}
+                </Pressable>
+                <Pressable style={{ flex: 1 }} onPress={() => setMenu(i)}>
                   <Text style={T.bodyStrong} numberOfLines={2}>
                     {nameOf(i)}
                   </Text>
@@ -120,7 +127,7 @@ export default function Preview() {
                     {t.sets}×{t.reps}
                     {best ? ` · last ${showKg(best.weight_kg, u)}×${best.reps}` : ''}
                   </Text>
-                </View>
+                </Pressable>
                 <Text style={styles.load}>{planned.weight !== null ? `${showKg(planned.weight, u)} ${u}` : '–'}</Text>
                 {editing ? (
                   <View>
@@ -175,7 +182,7 @@ const styles = StyleSheet.create({
     borderRadius: R.md,
     backgroundColor: C.surface,
   },
-  thumb: { width: 44, height: 44, borderRadius: R.sm },
+  thumb: { width: 56, height: 56, borderRadius: R.sm },
   load: { fontFamily: F.display, fontSize: 18, color: C.text, fontVariant: ['tabular-nums'] },
   iconBtn: { width: 48, height: 56, alignItems: 'center', justifyContent: 'center' },
   iconBtnSm: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
