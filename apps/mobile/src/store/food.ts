@@ -114,19 +114,20 @@ export async function syncFood(db: SQLiteDatabase) {
   return (await res.json()) as { meals: number };
 }
 
-export type MealGuess = { items: Item[] };
+export type MealGuess = { items: (Item & { match?: string | null })[] };
 export type LabelGuess = FoodDef;
 
 /** Send a photo to the server's vision step. Throws with a readable message. */
-export async function analyzePhoto(uri: string, kind: 'meal', hint?: string): Promise<MealGuess>;
+export async function analyzePhoto(uri: string, kind: 'meal', hint?: string, pantry?: string[]): Promise<MealGuess>;
 export async function analyzePhoto(uri: string, kind: 'label', hint?: string): Promise<LabelGuess>;
-export async function analyzePhoto(uri: string, kind: 'meal' | 'label', hint = '') {
+export async function analyzePhoto(uri: string, kind: 'meal' | 'label', hint = '', pantry: string[] = []) {
   if (!API_URL) throw new Error('Server not configured');
   const form = new FormData();
   // expo/fetch only takes Blob-like parts; expo-file-system's File is one (the { uri, name, type } trick is gone).
   form.append('file', new FsFile(uri) as unknown as Blob);
   form.append('kind', kind);
   form.append('hint', hint);
+  if (pantry.length) form.append('pantry', JSON.stringify(pantry.slice(0, 200)));
   let res: Response;
   try {
     res = await fetch(`${API_URL}/v1/food/analyze`, {

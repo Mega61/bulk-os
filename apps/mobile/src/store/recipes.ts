@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { FoodDef, Item, Per100 } from '@/domain/food';
 
 import { API_TOKEN, API_URL, getMeta, setMeta } from './api';
-import { saveFood } from './food';
+import { catalog, saveFood } from './food';
 
 // Recipes and ingredient nutrition live in Tandoor behind the API; the phone never talks to Tandoor.
 export type RecipeIngredient = {
@@ -104,6 +104,18 @@ export async function openBatch(db: SQLiteDatabase, r: Recipe) {
     `${r.name} · %`,
     new Date(Date.now() - 5 * 86_400_000).toISOString(),
   );
+}
+
+export type PantryFood = { name: string; per100: Per100 };
+
+/** Foods the photo step should recognise as yours: scanned labels, batches in the fridge, servings recipes. */
+export async function pantry(db: SQLiteDatabase): Promise<PantryFood[]> {
+  const mine = (await catalog(db)).filter((f) => f.source === 'label' || f.source === 'batch' || f.source === 'custom');
+  const recipes: Recipe[] = JSON.parse((await getMeta(db, 'recipes')) ?? '[]');
+  const out = new Map<string, PantryFood>();
+  for (const f of mine) out.set(f.name.toLowerCase(), { name: f.name, per100: { kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g } });
+  for (const r of recipes) if (!r.batch && r.raw_g > 0 && !out.has(r.name.toLowerCase())) out.set(r.name.toLowerCase(), { name: r.name, per100: serving(r).per100 });
+  return [...out.values()];
 }
 
 export async function loadPots(db: SQLiteDatabase): Promise<Pot[]> {

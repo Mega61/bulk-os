@@ -7,9 +7,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SLOTS, slotFor, slotName, totals, type FoodDef, type Item, type SlotKey } from '@/domain/food';
 import { loadTargets, type Targets } from '@/store/api';
 import { analyzePhoto, catalog, deleteMeal, localStamp, mealsOn, saveFood, saveMeal, syncFood, type Meal } from '@/store/food';
-import { openBatch, servingItem, type Recipe } from '@/store/recipes';
+import { loadRecipes, openBatch, pantry, servingItem, type Recipe } from '@/store/recipes';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
-import { Busy, LabelSheet, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
+import { ApplyLabelSheet, Busy, LabelSheet, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
 import { Button, Icon, ProgressBar } from '@/ui/kit';
 import { CookSheet, RecipeEditor, RecipesSheet } from '@/ui/RecipeSheets';
 import { snap } from '@/ui/snap';
@@ -23,6 +23,7 @@ type Flow =
   | { kind: 'recipes' }
   | { kind: 'recipe'; recipe: Recipe | null }
   | { kind: 'cook'; recipe: Recipe }
+  | { kind: 'apply'; food: FoodDef }
   | null;
 
 const r0 = (n: number) => Math.round(n);
@@ -83,8 +84,19 @@ export default function Food() {
     const base: MealDraft = { eaten_at: localStamp(), slot: slotFor(), note: null, source: 'photo', photo_uri: uri, items: [] };
     setFlow({ kind: 'busy', label: 'Reading your plate…' });
     try {
-      const guess = await analyzePhoto(uri, 'meal');
-      setFlow({ kind: 'meal', draft: { ...base, items: await preferLabels(db, guess.items) } });
+      // Refresh recipes in the background so new ones are recognisable next time; use what's cached now.
+      loadRecipes(db).catch(() => {});
+      const own = await pantry(db);
+      const guess = await analyzePhoto(uri, 'meal', '', own.map((p) => p.name));
+      // The model named one of your foods → use its label/recipe numbers, keep its grams.
+      const items: Item[] = [];
+      const loose: Item[] = [];
+      for (const { match, ...i } of guess.items) {
+        const hit = match ? own.find((p) => p.name.toLowerCase() === match.toLowerCase()) : undefined;
+        if (hit) items.push({ name: hit.name, grams: Math.round(i.grams), ...hit.per100 });
+        else loose.push(i);
+      }
+      setFlow({ kind: 'meal', draft: { ...base, items: [...items, ...(await preferLabels(db, loose))] } });
     } catch (e) {
       setFlow({ kind: 'meal', draft: base, error: `${(e as Error).message}. Add the foods by hand.` });
     }
@@ -205,6 +217,23 @@ export default function Food() {
           }
         />
       ) : null}
+      {flow?.kind === 'apply' ? (
+        <ApplyLabelSheet
+          food={flow.food}
+          meals={meals}
+          onClose={() => setFlow(null)}
+          onApply={async (meal, index) => {
+            const f = flow.food;
+            const items = meal.items.map((it, j) =>
+              j === index ? { name: f.name, grams: it.grams, kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g } : it,
+            );
+            setFlow(null);
+            await saveMeal(db, { ...meal, items });
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            await afterChange();
+          }}
+        />
+      ) : null}
       {flow?.kind === 'recipes' ? (
         <RecipesSheet
           onClose={() => setFlow(null)}
@@ -232,10 +261,11 @@ export default function Food() {
           guess={flow.guess}
           onClose={() => setFlow(null)}
           onSave={async (f) => {
-            setFlow(null);
             await saveFood(db, f, 'label');
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             syncFood(db).catch(() => {});
+            // Scanned after eating: offer to swap it into a meal already logged today.
+            setFlow(meals.length ? { kind: 'apply', food: f } : null);
           }}
         />
       ) : null}
