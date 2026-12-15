@@ -18,6 +18,12 @@ export const FIELD: Record<CardioField, { label: string; unit: string; step: num
   distance_km: { label: 'Distance', unit: 'km', step: 0.5, def: 5, keyboard: 'decimal-pad' },
 };
 
+// Before or after the lifting, stored in cardio.notes so it syncs without a server migration.
+export type CardioWhen = 'before' | 'after';
+export const whenNote = (w: CardioWhen) => `${w} lifting`;
+export const whenOf = (notes: string | null | undefined): CardioWhen | null =>
+  notes === 'before lifting' ? 'before' : notes === 'after lifting' ? 'after' : null;
+
 export function cardioLabel(c: { kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null }) {
   const k = CARDIO[c.kind as CardioKind] ?? CARDIO.other;
   const parts = [`${c.minutes} min`];
