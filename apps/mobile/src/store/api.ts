@@ -41,10 +41,14 @@ export async function syncWorkouts(db: SQLiteDatabase) {
   const cardio = await db.getAllAsync(
     'SELECT id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at FROM cardio',
   );
+  const deletedCardio: string[] = JSON.parse((await getMeta(db, 'cardio_deleted')) ?? '[]');
+  const deletedWorkouts: string[] = JSON.parse((await getMeta(db, 'workout_deleted')) ?? '[]');
   const r = await request<{ workouts: number; sets: number; cardio: number }>('/v1/sync/workouts', {
     method: 'POST',
-    body: JSON.stringify({ workouts, sets, cardio }),
+    body: JSON.stringify({ workouts, sets, cardio, deleted_cardio: deletedCardio, deleted_workouts: deletedWorkouts }),
   });
+  await setMeta(db, 'cardio_deleted', '[]');
+  await setMeta(db, 'workout_deleted', '[]');
   await setMeta(db, 'last_sync', new Date().toISOString());
   const photos = await syncPhotos(db).catch((e: Error) => `failed (${e.message})`);
   const food = await syncFood(db).catch(() => null);

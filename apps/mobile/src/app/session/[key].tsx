@@ -6,14 +6,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { blockWeek, plannedSet, restFor, targetFor, workingSets } from '@/domain/plan';
-import { cardioLabel, whenOf, type CardioWhen } from '@/domain/cardio';
+import { cardioLabel, whenOf } from '@/domain/cardio';
 import { SESSIONS, type SessionKey, type Slot } from '@/domain/program';
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
 import { getMeta, setMeta, syncWorkouts } from '@/store/api';
 import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
-import { removeSet, setCardioWhen, updateSet } from '@/store/sets';
+import { removeSet, updateSet } from '@/store/sets';
 import { clearPlan, defaultPlan, loadPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
 import { nextSet, plannedLabel } from '@/surfaces/next';
@@ -50,6 +50,7 @@ export default function SessionScreen() {
   const [cardioOpen, setCardioOpen] = useState(false);
   const [editing, setEditing] = useState<SetRow | null>(null);
   const [restOn, setRestOn] = useState(true);
+  const [cardioEdit, setCardioEdit] = useState<CardioRow | null>(null);
   const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
 
   const doneFor = (i: number, list = sets) => list.filter((s) => s.slot_index === i).length;
@@ -207,11 +208,6 @@ export default function SessionScreen() {
     if (!next) await skipRest();
   };
 
-  const flipCardio = async (c: CardioRow) => {
-    const w: CardioWhen = whenOf(c.notes) === 'before' ? 'after' : 'before';
-    await setCardioWhen(db, c.id, w);
-    await reloadCardio();
-  };
 
   const rename = async (i: number, n: string) => {
     setNames((prev) => prev.map((p, j) => (j === i ? n : p)));
@@ -327,7 +323,7 @@ export default function SessionScreen() {
           <Button kind="tonal" icon="plus" label="Add cardio" onPress={openCardio} />
         </View>
         {cardio.map((c) => (
-          <Pressable key={c.id} style={styles.cardioRow} onPress={() => flipCardio(c)} accessibilityHint="Switch before or after lifting">
+          <Pressable key={c.id} style={styles.cardioRow} onPress={() => setCardioEdit(c)} accessibilityHint="Edit">
             <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
             <Text style={[T.body, { flex: 1 }]}>{cardioLabel(c)}</Text>
             <Text style={T.label}>{whenOf(c.notes) === 'before' ? 'Before' : whenOf(c.notes) === 'after' ? 'After' : ''}</Text>
@@ -351,6 +347,7 @@ export default function SessionScreen() {
         onClose={() => setCardioOpen(false)}
         onSaved={reloadCardio}
       />
+      <CardioSheet visible={!!cardioEdit} workoutId={workoutId} editing={cardioEdit} onClose={() => setCardioEdit(null)} onSaved={reloadCardio} />
       {editing ? (
         <SetEditSheet key={editing.id} set={editing} onSave={(e) => saveEdit(editing, e)} onDelete={() => deleteEdited(editing)} onClose={() => setEditing(null)} />
       ) : null}

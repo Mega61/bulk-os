@@ -61,7 +61,14 @@ const Cardio = z.object({
   created_at: z.string(),
 });
 // cardio is optional so older app builds keep syncing
-const SyncBody = z.object({ workouts: z.array(Workout), sets: z.array(WorkoutSet), cardio: z.array(Cardio).default([]) });
+const SyncBody = z.object({
+  workouts: z.array(Workout),
+  sets: z.array(WorkoutSet),
+  cardio: z.array(Cardio).default([]),
+  // client ids ("<id>:<created_at>") / workout ids deleted on the phone since the last sync
+  deleted_cardio: z.array(z.string()).default([]),
+  deleted_workouts: z.array(z.string()).default([]),
+});
 
 // The phone is the source of truth for a workout: its sets are replaced as a whole.
 app.post('/v1/sync/workouts', async (c) => {
@@ -69,6 +76,12 @@ app.post('/v1/sync/workouts', async (c) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    if (body.deleted_cardio.length) await client.query('DELETE FROM cardio WHERE client_id = ANY($1)', [body.deleted_cardio]);
+    if (body.deleted_workouts.length) {
+      await client.query('DELETE FROM cardio WHERE workout_id = ANY($1)', [body.deleted_workouts]);
+      await client.query('DELETE FROM workout_set WHERE workout_id = ANY($1)', [body.deleted_workouts]);
+      await client.query('DELETE FROM workout WHERE id = ANY($1)', [body.deleted_workouts]);
+    }
     for (const w of body.workouts) {
       await client.query(
         `INSERT INTO workout (id, session_key, block_week, started_at, finished_at, notes, synced_at)
