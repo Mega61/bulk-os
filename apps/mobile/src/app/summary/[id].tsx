@@ -10,10 +10,11 @@ import { showKg } from '@/domain/units';
 import { syncWorkouts } from '@/store/api';
 import type { CardioRow, SetRow, WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
-import { removeSet, setCardioWhen, updateSet } from '@/store/sets';
+import { deleteWorkout, removeSet, updateSet } from '@/store/sets';
+import { CardioSheet } from '@/ui/CardioSheet';
 import { CARDIO, type CardioKind } from '@/domain/cardio';
 import { fmtDayLong } from '@/ui/format';
-import { Button, Card, Icon, Tally } from '@/ui/kit';
+import { Button, Card, Icon, Tally, useConfirm } from '@/ui/kit';
 import { SetEditSheet } from '@/ui/SetEditSheet';
 import { C, R, S, T } from '@/ui/theme';
 
@@ -30,6 +31,8 @@ export default function Summary() {
   const [lines, setLines] = useState<Line[]>([]);
   const [cardio, setCardio] = useState<CardioRow[]>([]);
   const [editing, setEditing] = useState<SetRow | null>(null);
+  const [cardioEdit, setCardioEdit] = useState<CardioRow | null>(null);
+  const { sheet, confirm } = useConfirm();
   const [rev, setRev] = useState(0);
   const reload = () => setRev((r) => r + 1);
 
@@ -122,10 +125,7 @@ export default function Summary() {
           <Card
             key={c.id}
             style={{ padding: S.md, marginTop: S.sm }}
-            onPress={async () => {
-              await setCardioWhen(db, c.id, whenOf(c.notes) === 'before' ? 'after' : 'before');
-              reload();
-            }}>
+            onPress={() => setCardioEdit(c)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.sm }}>
               <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
               <Text style={[T.bodyStrong, { flex: 1 }]}>{cardioLabel(c)}</Text>
@@ -142,7 +142,37 @@ export default function Summary() {
           e1RM compares today&apos;s best set with your last session on that exercise (reps + RIR, Epley).
         </Text>
         <Button label="Done" size="lg" style={{ marginTop: S.xl }} onPress={() => router.replace('/')} />
+        <Button
+          label="Delete session"
+          kind="text"
+          icon="delete-outline"
+          style={{ marginTop: S.sm }}
+          onPress={() =>
+            confirm({
+              title: 'Delete this session?',
+              body: 'Its sets and cardio are removed here and on the server.',
+              confirm: 'Delete session',
+              destructive: true,
+              onConfirm: async () => {
+                await deleteWorkout(db, id);
+                syncWorkouts(db).catch(() => {});
+                router.replace('/');
+              },
+            })
+          }
+        />
       </ScrollView>
+      {sheet}
+      <CardioSheet
+        visible={!!cardioEdit}
+        workoutId={id}
+        editing={cardioEdit}
+        onClose={() => setCardioEdit(null)}
+        onSaved={() => {
+          reload();
+          syncWorkouts(db).catch(() => {});
+        }}
+      />
       {editing ? (
         <SetEditSheet
           key={editing.id}
