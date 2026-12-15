@@ -7,9 +7,11 @@ import { blockWeek, estimateMinutes, sessionForToday, targetFor, weekRule } from
 import { BLOCK, SESSIONS, WEEKDAY_SESSION, type SessionKey } from '@/domain/program';
 import { loadTargets, syncWorkouts, type Targets } from '@/store/api';
 import type { WorkoutRow } from '@/store/db';
+import { connectHealth, healthConnected, lastHealth, syncHealth, type HealthSummary } from '@/store/health';
 import { Button, Card, Icon, ProgressBar, SectionHeader } from '@/ui/kit';
 import { C, R, S, T } from '@/ui/theme';
 
+const hm = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}`;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function mondayOf(d: Date) {
@@ -28,6 +30,17 @@ export default function Today() {
   const [open, setOpen] = useState<(WorkoutRow & { sets: number }) | null>(null);
   const [doneThisWeek, setDoneThisWeek] = useState<Set<string>>(new Set());
   const [targets, setTargets] = useState<Targets | null>(null);
+  const [health, setHealth] = useState<HealthSummary | null>(null);
+  const [hcOn, setHcOn] = useState<boolean | null>(null);
+
+  const refreshHealth = useCallback(async () => {
+    const on = await healthConnected();
+    setHcOn(on);
+    if (!on) return;
+    setHealth(await lastHealth(db));
+    const fresh = await syncHealth(db).catch(() => null);
+    if (fresh) setHealth(fresh);
+  }, [db]);
 
   useFocusEffect(
     useCallback(() => {
@@ -46,8 +59,9 @@ export default function Today() {
         setDoneThisWeek(new Set(rows.map((r) => `${new Date(r.started_at).getDay()}:${r.session_key}`)));
         setTargets((await loadTargets(db)).targets);
         syncWorkouts(db).catch(() => {});
+        refreshHealth();
       })();
-    }, [db]),
+    }, [db, refreshHealth]),
   );
 
   const session = todayKey ? SESSIONS[todayKey] : null;
@@ -103,6 +117,38 @@ export default function Today() {
           </Text>
         </Card>
       )}
+
+      {hcOn === false ? (
+        <Card style={{ marginTop: S.lg }}>
+          <Text style={T.title}>Sleep & steps</Text>
+          <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>Read them from Samsung Health through Health Connect.</Text>
+          <Button
+            label="Connect Health Connect"
+            icon="heart-pulse"
+            kind="tonal"
+            style={{ marginTop: S.md }}
+            onPress={() => connectHealth().then(refreshHealth).catch(() => setHcOn(false))}
+          />
+        </Card>
+      ) : null}
+      {hcOn && health ? (
+        <View style={styles.healthRow}>
+          <View style={styles.healthCell}>
+            <Text style={T.caption}>Last night</Text>
+            <Text style={T.title}>{health.night ? hm(health.night.asleep_min) : '–'}</Text>
+            {health.night?.deep_min != null ? (
+              <Text style={T.caption}>
+                deep {hm(health.night.deep_min)} · REM {hm(health.night.rem_min ?? 0)}
+              </Text>
+            ) : null}
+          </View>
+          <View style={styles.healthCell}>
+            <Text style={T.caption}>Steps</Text>
+            <Text style={T.title}>{health.today?.steps != null ? health.today.steps.toLocaleString('en-US') : '–'}</Text>
+            {health.night?.hr_min ? <Text style={T.caption}>sleeping HR {Math.round(health.night.hr_min)}</Text> : null}
+          </View>
+        </View>
+      ) : null}
 
       <SectionHeader title="This week" />
       <View style={styles.weekRow}>
@@ -163,5 +209,7 @@ const styles = StyleSheet.create({
     borderColor: C.lineSoft,
   },
   dayToday: { borderColor: C.text },
+  healthRow: { flexDirection: 'row', gap: S.sm, marginTop: S.lg },
+  healthCell: { flex: 1, padding: S.md, borderRadius: R.md, backgroundColor: C.surface, gap: 2 },
   dayMark: { width: 16, height: 4, borderRadius: 2, backgroundColor: C.surface3, marginTop: 8 },
 });
