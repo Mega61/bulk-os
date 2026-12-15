@@ -5,7 +5,7 @@ import { SESSIONS, type SessionKey } from '@/domain/program';
 import { getMeta } from '@/store/api';
 import { showKg, type Unit } from '@/domain/units';
 import type { SetRow, WorkoutRow } from '@/store/db';
-import { dayTotals } from '@/store/food';
+import { dayTotals, today } from '@/store/food';
 import { lastPerformance } from '@/store/history';
 
 export type NextSet = {
@@ -58,13 +58,13 @@ export async function nextSet(db: SQLiteDatabase, w: WorkoutRow): Promise<NextSe
 
 /** What the widget and the workout notification show. Flat strings: the widget runtime can't compute. */
 export type Snapshot = {
-  mode: 'active' | 'done' | 'today' | 'rest';
+  mode: 'active' | 'done' | 'today' | 'finished' | 'rest';
   active: boolean;
   kicker: string; // small caps line: "PUSH · 7/12 SETS"
   title: string; // the exercise, or "Push today"
   line1: string; // the load: "24 kg × 8 · RIR 2"
   line2: string; // "Set 2 of 3 · rest till 18:42"
-  progress: number; // 0..1 sets done
+  progress: number; // 0..1: sets done while training, else protein eaten; -1 hides the bar
   url: string; // tapping the widget
   action: string; // big button label, '' for none
   actionUrl: string;
@@ -107,9 +107,33 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   const t = targets ? (JSON.parse(targets) as { protein_g: number; trend_weight_kg: number | null }) : null;
   const eaten = await dayTotals(db);
   const food = t ? `Protein ${Math.round(eaten.protein_g)}/${t.protein_g} g · ${Math.round(eaten.kcal)} kcal` : '';
+  const protein = t?.protein_g ? Math.min(1, eaten.protein_g / t.protein_g) : -1;
   const kicker = `WEEK ${week} · ${rule.label.toUpperCase()}`;
-  if (!key) return { mode: 'rest', active: false, kicker, title: 'Rest day', line1: 'Eat, sleep, grow', line2: food, progress: 0, url: 'bulkos://', action: '', actionUrl: '' };
+  const logFood = { action: '+  Log food', actionUrl: 'bulkos://food' };
+  if (!key) return { mode: 'rest', active: false, kicker, title: 'Rest day', line1: 'Eat, sleep, grow', line2: food, progress: protein, url: 'bulkos://', ...logFood };
   const s = SESSIONS[key];
+  // Already trained today: show what you did, and point at food instead of "Start".
+  const done = await db.getFirstAsync<{ started_at: string; finished_at: string; sets: number }>(
+    `SELECT w.started_at, w.finished_at, (SELECT COUNT(*) FROM workout_set x WHERE x.workout_id = w.id) AS sets
+     FROM workout w WHERE w.session_key = ? AND w.finished_at IS NOT NULL AND substr(w.started_at, 1, 10) = ?
+     ORDER BY w.finished_at DESC`,
+    key,
+    today(),
+  );
+  if (done) {
+    const min = Math.max(1, Math.round((new Date(done.finished_at).getTime() - new Date(done.started_at).getTime()) / 60_000));
+    return {
+      mode: 'finished',
+      active: false,
+      kicker,
+      title: `${s.name} done ✓`,
+      line1: `${done.sets} sets · ${min} min`,
+      line2: food,
+      progress: protein,
+      url: 'bulkos://',
+      ...logFood,
+    };
+  }
   return {
     mode: 'today',
     active: false,
@@ -117,7 +141,7 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
     title: `${s.name} today`,
     line1: `${s.slots.length} exercises · ~${estimateMinutes(s.slots, week)} min · RIR ${rule.compoundRir}`,
     line2: food,
-    progress: 0,
+    progress: protein,
     url: `bulkos://preview/${key}`,
     action: `▶  Start ${s.name.toLowerCase()}`,
     actionUrl: `bulkos://session/${key}`,
