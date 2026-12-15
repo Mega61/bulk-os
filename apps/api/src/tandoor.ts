@@ -168,6 +168,14 @@ async function conversions() {
   return convCache.rows;
 }
 
+export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+let foodCache: { at: number; rows: TFood[] } | null = null;
+async function foods(fresh = false) {
+  if (fresh || !foodCache || Date.now() - foodCache.at > 60_000) foodCache = { at: Date.now(), rows: await all<TFood>('food/') };
+  return foodCache.rows;
+}
+
 const Per100Body = z.object({ kcal: z.number(), protein_g: z.number(), carbs_g: z.number(), fat_g: z.number() });
 const IngredientBody = z.object({ name: z.string().min(1), per100: Per100Body });
 const RecipeBody = z.object({
@@ -234,10 +242,12 @@ export function tandoorRoutes(app: Hono) {
     return c.json({ ok: true });
   });
 
+  // Tandoor's own search is accent-sensitive ("chia" misses "Chía"), so filter the (small) food list here.
   app.get('/v1/ingredients', async (c) => {
-    const q = (c.req.query('q') ?? '').trim();
-    const rows = q ? (await t<{ results: TFood[] }>(`food/?query=${encodeURIComponent(q)}&page_size=40`)).results : await all<TFood>('food/');
-    return c.json(rows.map(foodOut));
+    const q = fold((c.req.query('q') ?? '').trim());
+    const rows = await foods();
+    const hits = q ? rows.filter((f) => q.split(/\s+/).every((w) => fold(f.name).includes(w))) : rows;
+    return c.json(hits.slice(0, q ? 60 : 1000).map(foodOut));
   });
 
   // Upsert an ingredient's nutrition per 100 g (from a scanned label), matched by exact name.
@@ -249,11 +259,11 @@ export function tandoorRoutes(app: Hono) {
       properties_food_unit: { name: 'g' },
       properties: (Object.keys(ids) as (keyof Macros)[]).map((k) => ({ property_type: ids[k], property_amount: b.per100[k] })),
     };
-    const hits = (await t<{ results: TFood[] }>(`food/?query=${encodeURIComponent(b.name)}&page_size=40`)).results;
-    const same = hits.find((f) => f.name.toLowerCase() === b.name.toLowerCase());
+    const same = (await foods(true)).find((f) => fold(f.name) === fold(b.name));
     const food = same
       ? await t<TFood>(`food/${same.id}/`, { method: 'PATCH', body: JSON.stringify(props) })
       : await t<TFood>('food/', { method: 'POST', body: JSON.stringify({ name: b.name, ...props }) });
+    foodCache = null;
     return c.json(foodOut(food));
   });
 }
