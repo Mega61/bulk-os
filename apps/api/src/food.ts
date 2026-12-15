@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 
 import { pool } from './db.js';
+import { local } from './time.js';
 
 // Vision provider: Gemini via the plain generateContent REST call. The model only lists what it
 // sees (items, grams, typical macros per 100 g); the phone does the arithmetic and the user confirms.
@@ -146,7 +147,7 @@ export function foodRoutes(app: Hono) {
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
            ON CONFLICT (client_id) DO UPDATE SET name=EXCLUDED.name, kcal=EXCLUDED.kcal, protein_g=EXCLUDED.protein_g,
              carbs_g=EXCLUDED.carbs_g, fat_g=EXCLUDED.fat_g, serving_g=EXCLUDED.serving_g, source=EXCLUDED.source, synced_at=now()`,
-          [`${f.id}:${f.created_at}`, f.name, f.kcal, f.protein_g, f.carbs_g, f.fat_g, f.serving_g, f.source, f.created_at],
+          [`${f.id}:${f.created_at}`, f.name, f.kcal, f.protein_g, f.carbs_g, f.fat_g, f.serving_g, f.source, local(f.created_at)],
         );
       }
       if (body.deleted_meals.length) await client.query('DELETE FROM meal WHERE id = ANY($1)', [body.deleted_meals]);
@@ -154,8 +155,8 @@ export function foodRoutes(app: Hono) {
         await client.query(
           `INSERT INTO meal (id, eaten_at, slot, note, source, created_at) VALUES ($1,$2,$3,$4,$5,$6)
            ON CONFLICT (id) DO UPDATE SET eaten_at=EXCLUDED.eaten_at, slot=EXCLUDED.slot, note=EXCLUDED.note,
-             source=EXCLUDED.source, synced_at=now()`,
-          [m.id, m.eaten_at, m.slot, m.note, m.source, m.created_at],
+             source=EXCLUDED.source, created_at=EXCLUDED.created_at, synced_at=now()`,
+          [m.id, local(m.eaten_at), m.slot, m.note, m.source, local(m.created_at)],
         );
         await client.query('DELETE FROM meal_item WHERE meal_id = $1', [m.id]);
       }

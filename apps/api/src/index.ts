@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import { migrate, pool } from './db.js';
 import { foodRoutes } from './food.js';
+import { local } from './time.js';
 import { dailyFirst, ema, weeklyRate } from './trend.js';
 
 const TOKEN = process.env.API_TOKEN;
@@ -74,7 +75,7 @@ app.post('/v1/sync/workouts', async (c) => {
          VALUES ($1,$2,$3,$4,$5,$6, now())
          ON CONFLICT (id) DO UPDATE SET session_key=EXCLUDED.session_key, block_week=EXCLUDED.block_week,
            started_at=EXCLUDED.started_at, finished_at=EXCLUDED.finished_at, notes=EXCLUDED.notes, synced_at=now()`,
-        [w.id, w.session_key, w.block_week, w.started_at, w.finished_at, w.notes ?? null],
+        [w.id, w.session_key, w.block_week, local(w.started_at), local(w.finished_at), w.notes ?? null],
       );
       await client.query('DELETE FROM workout_set WHERE workout_id = $1', [w.id]);
     }
@@ -82,7 +83,7 @@ app.post('/v1/sync/workouts', async (c) => {
       await client.query(
         `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [s.workout_id, s.slot_index, s.exercise, s.set_index, s.weight_kg, s.reps, s.rir, s.created_at, s.unit, s.weight_in ?? null],
+        [s.workout_id, s.slot_index, s.exercise, s.set_index, s.weight_kg, s.reps, s.rir, local(s.created_at), s.unit, s.weight_in ?? null],
       );
     }
     for (const c of body.cardio) {
@@ -91,8 +92,8 @@ app.post('/v1/sync/workouts', async (c) => {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (client_id) DO UPDATE SET workout_id=EXCLUDED.workout_id, kind=EXCLUDED.kind, minutes=EXCLUDED.minutes,
            speed=EXCLUDED.speed, incline=EXCLUDED.incline, level=EXCLUDED.level, distance_km=EXCLUDED.distance_km,
-           notes=EXCLUDED.notes, synced_at=now()`,
-        [`${c.id}:${c.created_at}`, c.workout_id, c.kind, c.minutes, c.speed, c.incline, c.level, c.distance_km, c.notes ?? null, c.created_at],
+           notes=EXCLUDED.notes, created_at=EXCLUDED.created_at, synced_at=now()`,
+        [`${c.id}:${c.created_at}`, c.workout_id, c.kind, c.minutes, c.speed, c.incline, c.level, c.distance_km, c.notes ?? null, local(c.created_at)],
       );
     }
     await client.query('COMMIT');
