@@ -3,10 +3,10 @@ import { AndroidImportance, AndroidNotificationVisibility } from 'expo-notificat
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
 
-import { SLOTS } from '@/domain/food';
+import { slotsFor } from '@/domain/food';
 import { SESSIONS, WEEKDAY_SESSION } from '@/domain/program';
 import { getMeta } from '@/store/api';
-import { dayTotals } from '@/store/food';
+import { dayTotals, trainingToday } from '@/store/food';
 
 import { snapshot } from './next';
 import TodayWidget from './TodayWidget';
@@ -103,8 +103,10 @@ export async function scheduleMealReminders(db: SQLiteDatabase, now = new Date()
   const logged = (await dayTotals(db)).slots;
   const targets = await getMeta(db, 'targets');
   const perMeal = targets ? (JSON.parse(targets) as { protein_per_meal_g?: number }).protein_per_meal_g : null;
+  const trainedToday = await trainingToday(db);
   for (let d = 0; d < 3; d++) {
-    for (const slot of SLOTS) {
+    // Already trained today: no "before training" nudge tonight.
+    for (const slot of slotsFor(d === 0 ? trainedToday : { trained: false }).filter((x) => x.remind)) {
       const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, slot.hour, slot.minute);
       if (at <= now || (d === 0 && logged.has(slot.key))) continue;
       await Notifications.scheduleNotificationAsync({

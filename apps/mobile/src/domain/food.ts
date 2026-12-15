@@ -5,24 +5,35 @@ export type Per100 = { kcal: number; protein_g: number; carbs_g: number; fat_g: 
 export type FoodDef = Per100 & { name: string; serving_g?: number };
 export type Item = Per100 & { name: string; grams: number };
 
-export type SlotKey = 'breakfast' | 'snack' | 'lunch' | 'preworkout' | 'dinner';
+export type SlotKey = 'breakfast' | 'snack' | 'lunch' | 'preworkout' | 'postworkout' | 'dinner';
 
-/** The day from nutrition1.md, with the time each reminder fires (24 h). */
-export const SLOTS: { key: SlotKey; name: string; hour: number; minute: number }[] = [
-  { key: 'breakfast', name: 'Breakfast', hour: 7, minute: 30 },
-  { key: 'snack', name: 'Mid-morning', hour: 10, minute: 30 },
-  { key: 'lunch', name: 'Lunch', hour: 13, minute: 0 },
-  { key: 'preworkout', name: 'Before training', hour: 17, minute: 30 },
-  { key: 'dinner', name: 'Dinner', hour: 20, minute: 30 },
+/** The day from nutrition1.md, with the time each reminder fires (24 h). Snack and after-training have no reminder. */
+export const SLOTS: { key: SlotKey; name: string; hour: number; minute: number; remind: boolean }[] = [
+  { key: 'breakfast', name: 'Breakfast', hour: 7, minute: 30, remind: true },
+  { key: 'snack', name: 'Snack', hour: 10, minute: 30, remind: true },
+  { key: 'lunch', name: 'Lunch', hour: 13, minute: 0, remind: true },
+  { key: 'preworkout', name: 'Before training', hour: 17, minute: 30, remind: true },
+  { key: 'postworkout', name: 'After training', hour: 19, minute: 0, remind: false },
+  { key: 'dinner', name: 'Dinner', hour: 20, minute: 30, remind: true },
 ];
 export const slotName = (k: string) => SLOTS.find((s) => s.key === k)?.name ?? k;
 
-/** The slot whose time is closest to now: what a new log most likely is. */
-export function slotFor(d = new Date()): SlotKey {
+/** Training today, as far as meals care: not trained yet, or finished at a given time. */
+export type TrainingDay = { trained: false } | { trained: true; finishedAt: Date };
+
+/** Slots that make sense today: no "before training" once you've trained, "after training" only after. */
+export function slotsFor(day: TrainingDay = { trained: false }) {
+  return SLOTS.filter((s) => (day.trained ? s.key !== 'preworkout' : s.key !== 'postworkout'));
+}
+
+/** Best guess for a new log: right after a workout → after training; near a main meal → that meal; otherwise a snack. */
+export function slotFor(d = new Date(), day: TrainingDay = { trained: false }): SlotKey {
+  if (day.trained && d.getTime() - day.finishedAt.getTime() < 2 * 3_600_000 && d >= day.finishedAt) return 'postworkout';
   const m = d.getHours() * 60 + d.getMinutes();
-  let best = SLOTS[0];
-  for (const s of SLOTS) if (Math.abs(s.hour * 60 + s.minute - m) < Math.abs(best.hour * 60 + best.minute - m)) best = s;
-  return best.key;
+  const mains = SLOTS.filter((s) => s.key === 'breakfast' || s.key === 'lunch' || s.key === 'dinner' || (s.key === 'preworkout' && !day.trained));
+  let best = mains[0];
+  for (const s of mains) if (Math.abs(s.hour * 60 + s.minute - m) < Math.abs(best.hour * 60 + best.minute - m)) best = s;
+  return Math.abs(best.hour * 60 + best.minute - m) <= 75 ? best.key : 'snack';
 }
 
 export const GENERIC: FoodDef[] = [

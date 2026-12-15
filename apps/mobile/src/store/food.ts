@@ -1,7 +1,7 @@
 import { File as FsFile } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { GENERIC, totals, type FoodDef, type Item, type SlotKey } from '@/domain/food';
+import { GENERIC, totals, type FoodDef, type Item, type SlotKey, type TrainingDay } from '@/domain/food';
 
 import { API_TOKEN, API_URL, getMeta, setMeta } from './api';
 import { newId } from './db';
@@ -89,6 +89,16 @@ export async function mealsOn(db: SQLiteDatabase, day = today()): Promise<Meal[]
     out.push({ ...m, items });
   }
   return out;
+}
+
+/** Whether a workout was finished today (local day), for picking meal slots. */
+export async function trainingToday(db: SQLiteDatabase): Promise<TrainingDay> {
+  const w = await db.getFirstAsync<{ finished_at: string }>(
+    'SELECT finished_at FROM workout WHERE finished_at IS NOT NULL AND substr(started_at, 1, 10) = ? ORDER BY finished_at DESC',
+    today(),
+  );
+  // Stamps are local wall-clock without an offset, which Date parses as local time.
+  return w ? { trained: true, finishedAt: new Date(w.finished_at) } : { trained: false };
 }
 
 export async function dayTotals(db: SQLiteDatabase, day = today()) {

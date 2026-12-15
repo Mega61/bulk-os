@@ -4,9 +4,9 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { SLOTS, slotFor, slotName, totals, type FoodDef, type Item, type SlotKey } from '@/domain/food';
+import { SLOTS, slotFor as guessSlot, slotName, slotsFor, totals, type FoodDef, type Item, type SlotKey, type TrainingDay } from '@/domain/food';
 import { loadTargets, type Targets } from '@/store/api';
-import { analyzePhoto, catalog, deleteMeal, localStamp, mealsOn, saveFood, saveMeal, syncFood, type Meal } from '@/store/food';
+import { analyzePhoto, catalog, deleteMeal, localStamp, mealsOn, saveFood, saveMeal, syncFood, trainingToday, type Meal } from '@/store/food';
 import { loadRecipes, openBatch, pantry, servingItem, type Recipe } from '@/store/recipes';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
 import { ApplyLabelSheet, Busy, LabelSheet, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
@@ -43,9 +43,15 @@ export default function Food() {
   const [t, setT] = useState<Targets | null>(null);
   const [meals, setMeals] = useState<Meal[]>([]);
   const [flow, setFlow] = useState<Flow>(null);
+  const [training, setTraining] = useState<TrainingDay>({ trained: false });
+  const slotFor = () => guessSlot(new Date(), training);
+  const daySlots = slotsFor(training);
   const handledSlot = useRef<string | undefined>(undefined);
 
-  const reload = useCallback(async () => setMeals(await mealsOn(db)), [db]);
+  const reload = useCallback(async () => {
+    setMeals(await mealsOn(db));
+    setTraining(await trainingToday(db));
+  }, [db]);
 
   useFocusEffect(
     useCallback(() => {
@@ -62,7 +68,7 @@ export default function Food() {
   const day = totals(meals.flatMap((m) => m.items));
   const logged = new Set(meals.map((m) => m.slot));
   const now = new Date();
-  const next = SLOTS.find((s) => !logged.has(s.key) && s.hour * 60 + s.minute >= now.getHours() * 60 + now.getMinutes() - 60);
+  const next = daySlots.find((s) => s.remind && s.key !== 'snack' && !logged.has(s.key) && s.hour * 60 + s.minute >= now.getHours() * 60 + now.getMinutes() - 60);
 
   const afterChange = async () => {
     await reload();
@@ -196,6 +202,7 @@ export default function Food() {
           draft={flow.draft}
           error={flow.error}
           pickFirst={flow.pickFirst}
+          slots={daySlots}
           onSave={save}
           onClose={() => setFlow(null)}
           onDelete={
