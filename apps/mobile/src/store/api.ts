@@ -1,3 +1,4 @@
+import { File as FsFile } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { syncFood } from './food';
@@ -58,8 +59,8 @@ export async function syncPhotos(db: SQLiteDatabase) {
   let sent = 0;
   for (const p of rows) {
     const form = new FormData();
-    // React Native's FormData takes a { uri, name, type } descriptor for local files.
-    form.append('file', { uri: p.uri, name: 'photo.jpg', type: 'image/jpeg' } as unknown as Blob);
+    // expo/fetch only takes Blob-like parts; expo-file-system's File is one (the { uri, name, type } trick is gone).
+    form.append('file', new FsFile(p.uri) as unknown as Blob);
     form.append('client_id', `${p.id}:${p.created_at}`);
     form.append('exercise', p.exercise);
     form.append('created_at', p.created_at);
