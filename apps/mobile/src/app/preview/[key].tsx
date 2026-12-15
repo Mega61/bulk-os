@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
@@ -11,7 +10,7 @@ import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { defaultPlan, loadPlan, savePlan, type SessionPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
-import { Demo, hasDemo } from '@/ui/Demo';
+import { ExerciseThumb } from '@/ui/Demo';
 import { ExerciseSheet } from '@/ui/ExerciseSheet';
 import { Button, Chip, Icon } from '@/ui/kit';
 import { C, F, R, S, T } from '@/ui/theme';
@@ -113,11 +112,7 @@ export default function Preview() {
             return (
               <View key={i} style={styles.row}>
                 <Pressable onPress={() => setMenu(i)} accessibilityLabel={`How to: ${nameOf(i)}`}>
-                  {photos[i] ? (
-                    <Image source={{ uri: photos[i]! }} style={styles.thumb} contentFit="cover" />
-                  ) : hasDemo(nameOf(i)) ? (
-                    <Demo exercise={nameOf(i)} still style={styles.thumb} />
-                  ) : null}
+                  <ExerciseThumb key={`${nameOf(i)}:${photos[i] ?? ''}`} exercise={nameOf(i)} size={56} />
                 </Pressable>
                 <Pressable style={{ flex: 1 }} onPress={() => setMenu(i)}>
                   <Text style={T.bodyStrong} numberOfLines={2}>

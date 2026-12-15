@@ -14,11 +14,12 @@ import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db'
 import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { removeSet, updateSet } from '@/store/sets';
-import { clearPlan, defaultPlan, loadPlan } from '@/store/sessionPlan';
+import { clearPlan, defaultPlan, loadPlan, savePlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
 import { nextSet, plannedLabel } from '@/surfaces/next';
 import { cancelRestEnd, refreshSurfaces, scheduleRestEnd } from '@/surfaces/notify';
 import { CARDIO, type CardioKind } from '@/domain/cardio';
+import { ExerciseThumb } from '@/ui/Demo';
 import { ExerciseSheet } from '@/ui/ExerciseSheet';
 import { Button, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm } from '@/ui/kit';
 import { CardioSheet } from '@/ui/CardioSheet';
@@ -51,6 +52,7 @@ export default function SessionScreen() {
   const [editing, setEditing] = useState<SetRow | null>(null);
   const [restOn, setRestOn] = useState(true);
   const [cardioEdit, setCardioEdit] = useState<CardioRow | null>(null);
+  const [reordering, setReordering] = useState(false);
   const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
 
   const doneFor = (i: number, list = sets) => list.filter((s) => s.slot_index === i).length;
@@ -209,9 +211,31 @@ export default function SessionScreen() {
   };
 
 
+  const persistPlan = (nextOrder: number[], nextNames: string[]) => {
+    const swaps: Record<number, string> = {};
+    nextNames.forEach((n, i) => {
+      if (n !== session.slots[i].exercise) swaps[i] = n;
+    });
+    return savePlan(db, key, { order: nextOrder, names: swaps });
+  };
+
   const rename = async (i: number, n: string) => {
-    setNames((prev) => prev.map((p, j) => (j === i ? n : p)));
+    const next = names.map((p, j) => (j === i ? n : p));
+    setNames(next);
+    await persistPlan(order, next);
     if (workoutId) await setMeta(db, `swap:${workoutId}:${i}`, n);
+  };
+
+  // Reorder: move a slot up or down; the active exercise follows the new order.
+  const move = (pos: number, d: -1 | 1) => {
+    const j = pos + d;
+    if (j < 0 || j >= order.length) return;
+    const next = [...order];
+    [next[pos], next[j]] = [next[j], next[pos]];
+    setOrder(next);
+    setFocus(null);
+    Haptics.selectionAsync();
+    persistPlan(next, names);
   };
 
   const changeUnit = async (exercise: string, u: Unit) => {
@@ -271,6 +295,12 @@ export default function SessionScreen() {
           </Text>
           <View style={styles.headerRight}>
             {rest ? <RestPill rest={rest} onSkip={skipRest} /> : <Text style={T.label}>{allDone ? 'All sets done' : restOn ? 'Ready' : 'Timer off'}</Text>}
+            <Pressable
+              onPress={() => setReordering(!reordering)}
+              style={[styles.timerBtn, reordering && { backgroundColor: C.text, borderRadius: R.pill }]}
+              accessibilityLabel={reordering ? 'Done reordering' : 'Reorder exercises'}>
+              <Icon name={reordering ? 'check' : 'swap-vertical'} color={reordering ? C.accentInk : C.text} />
+            </Pressable>
             <Pressable onPress={toggleRest} style={styles.timerBtn} accessibilityLabel={restOn ? 'Turn rest timer off' : 'Turn rest timer on'}>
               <Icon name={restOn ? 'timer-outline' : 'timer-off-outline'} color={restOn ? C.text : C.muted} />
             </Pressable>
@@ -280,7 +310,28 @@ export default function SessionScreen() {
       </View>
 
       <ScrollView ref={scrollRef} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-        {order.map((i) => {
+        {reordering
+          ? order.map((i, pos) => (
+              <View key={i} style={styles.reRow}>
+                <ExerciseThumb exercise={names[i]} size={48} />
+                <View style={{ flex: 1 }}>
+                  <Text style={T.bodyStrong} numberOfLines={2}>
+                    {names[i]}
+                  </Text>
+                  <Text style={T.caption}>
+                    {doneFor(i)}/{targetFor(session.slots[i], week).sets} sets
+                  </Text>
+                </View>
+                <Pressable onPress={() => move(pos, -1)} style={styles.arrow} accessibilityLabel={`Move ${names[i]} up`} disabled={pos === 0}>
+                  <Icon name="chevron-up" color={pos === 0 ? C.faint : C.text} size={28} />
+                </Pressable>
+                <Pressable onPress={() => move(pos, 1)} style={styles.arrow} accessibilityLabel={`Move ${names[i]} down`} disabled={pos === order.length - 1}>
+                  <Icon name="chevron-down" color={pos === order.length - 1 ? C.faint : C.text} size={28} />
+                </Pressable>
+              </View>
+            ))
+          : null}
+        {!reordering && order.map((i) => {
           const logged = sets.filter((s) => s.slot_index === i);
           const slot = session.slots[i];
           return (
@@ -398,6 +449,7 @@ function UpcomingRow({ slot, name, week, logged, unit, onPress }: { slot: Slot; 
   const plan = plannedSet(slot, week, logged, last?.sets);
   return (
     <Pressable onPress={onPress} style={styles.upRow} android_ripple={{ color: C.lineSoft }}>
+      <ExerciseThumb exercise={name} size={44} />
       <View style={{ flex: 1 }}>
         <Text style={T.bodyStrong} numberOfLines={1}>
           {name}
@@ -490,6 +542,9 @@ function ActiveCard({
     <View style={styles.active}>
       <View style={styles.rail} />
       <View style={styles.activeHead}>
+        <Pressable onPress={() => setMenu(true)} accessibilityLabel={`How to: ${name}`}>
+          <ExerciseThumb exercise={name} size={72} />
+        </Pressable>
         <Pressable style={{ flex: 1 }} onPress={() => setMenu(true)} accessibilityHint="Shows how to do it">
           <Text style={T.headline} numberOfLines={2}>
             {name}
@@ -637,7 +692,9 @@ const styles = StyleSheet.create({
   },
   active: { backgroundColor: C.surface, borderRadius: R.lg, padding: S.lg, paddingTop: 0, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
   rail: { height: 4, backgroundColor: C.accent, marginHorizontal: -S.lg, marginBottom: S.lg },
-  activeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: S.sm },
+  activeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: S.md },
+  reRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, minHeight: 72, paddingLeft: S.sm, marginBottom: S.sm, borderRadius: R.md, backgroundColor: C.surface },
+  arrow: { width: 52, height: 64, alignItems: 'center', justifyContent: 'center' },
   moreBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -S.md, marginTop: -S.xs },
   loggedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
   loggedChip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
