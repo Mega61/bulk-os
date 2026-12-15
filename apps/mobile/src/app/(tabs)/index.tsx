@@ -7,6 +7,7 @@ import { blockWeek, estimateMinutes, sessionForToday, targetFor, weekRule } from
 import { BLOCK, SESSIONS, WEEKDAY_SESSION, type SessionKey } from '@/domain/program';
 import { loadTargets, syncWorkouts, type Targets } from '@/store/api';
 import type { WorkoutRow } from '@/store/db';
+import { refreshSurfaces } from '@/surfaces/notify';
 import { connectHealth, healthConnected, lastHealth, syncHealth, type HealthSummary } from '@/store/health';
 import { Button, Card, Icon, ProgressBar, SectionHeader } from '@/ui/kit';
 import { C, R, S, T } from '@/ui/theme';
@@ -60,6 +61,7 @@ export default function Today() {
         setTargets((await loadTargets(db)).targets);
         syncWorkouts(db).catch(() => {});
         refreshHealth();
+        refreshSurfaces(db).catch(() => {});
       })();
     }, [db, refreshHealth]),
   );
