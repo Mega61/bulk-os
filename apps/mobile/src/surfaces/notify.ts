@@ -3,7 +3,10 @@ import { AndroidImportance, AndroidNotificationVisibility } from 'expo-notificat
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
 
+import { SLOTS } from '@/domain/food';
 import { SESSIONS, WEEKDAY_SESSION } from '@/domain/program';
+import { getMeta } from '@/store/api';
+import { dayTotals } from '@/store/food';
 
 import { snapshot } from './next';
 import TodayWidget from './TodayWidget';
@@ -36,6 +39,13 @@ export async function setupNotifications() {
       name: 'Rest timer',
       importance: AndroidImportance.HIGH,
       vibrationPattern: [0, 300, 150, 300],
+      lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+    });
+    // High importance so it pops and buzzes; Galaxy Wearable mirrors it to the watch.
+    await Notifications.setNotificationChannelAsync('meals', {
+      name: 'Meal times',
+      importance: AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 120, 250],
       lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
     });
     await Notifications.setNotificationChannelAsync('reminders', {
@@ -81,6 +91,33 @@ export async function scheduleReminders() {
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, ...WEIGH_TIME, channelId: 'reminders' },
   });
+}
+
+/**
+ * Meal reminders for today (only slots not logged yet and still ahead) and the next two days.
+ * Re-run on app open and after every log, so a logged meal never nags.
+ */
+export async function scheduleMealReminders(db: SQLiteDatabase, now = new Date()) {
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  for (const n of scheduled) if (n.identifier.startsWith('meal-')) await Notifications.cancelScheduledNotificationAsync(n.identifier);
+  const logged = (await dayTotals(db)).slots;
+  const targets = await getMeta(db, 'targets');
+  const perMeal = targets ? (JSON.parse(targets) as { protein_per_meal_g?: number }).protein_per_meal_g : null;
+  for (let d = 0; d < 3; d++) {
+    for (const slot of SLOTS) {
+      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, slot.hour, slot.minute);
+      if (at <= now || (d === 0 && logged.has(slot.key))) continue;
+      await Notifications.scheduleNotificationAsync({
+        identifier: `meal-${d}-${slot.key}`,
+        content: {
+          title: `${slot.name} time`,
+          body: perMeal && slot.key !== 'preworkout' ? `Aim for ~${perMeal} g protein. Tap to log it.` : 'Tap to log it.',
+          data: { url: `bulkos://food?slot=${slot.key}` },
+        },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: 'meals' },
+      });
+    }
+  }
 }
 
 /** Buzz when the rest is over, even with the phone locked. */

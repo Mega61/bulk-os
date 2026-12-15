@@ -1,6 +1,8 @@
 # bulk-os API on the home server. Secrets live in infra/.env on the server (never committed):
 #   DATABASE_URL=postgres://bulkos:<password>@postgress:5432/bulkos
 #   API_TOKEN=<long random token>
+#   GEMINI_API_KEY=<key from aistudio.google.com>   (food photo + label reading)
+#   GEMINI_MODEL=<optional model id override>
 services:
   api:
     image: ghcr.io/mega61/bulk-os-api:latest

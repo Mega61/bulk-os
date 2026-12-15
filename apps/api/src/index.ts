@@ -9,6 +9,7 @@ import { logger } from 'hono/logger';
 import { z } from 'zod';
 
 import { migrate, pool } from './db.js';
+import { foodRoutes } from './food.js';
 import { dailyFirst, ema, weeklyRate } from './trend.js';
 
 const TOKEN = process.env.API_TOKEN;
@@ -103,6 +104,9 @@ app.post('/v1/sync/workouts', async (c) => {
   }
   return c.json({ ok: true, workouts: body.workouts.length, sets: body.sets.length, cardio: body.cardio.length });
 });
+
+// ---------- food (phone → server, photo → Gemini) ----------
+foodRoutes(app);
 
 // ---------- machine photos (phone → server) ----------
 app.post('/v1/photos', async (c) => {

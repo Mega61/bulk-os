@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { syncFood } from './food';
+
 // Baked in at build time from apps/mobile/.env.local (gitignored). Reached over Tailscale.
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? '';
 export const API_TOKEN = process.env.EXPO_PUBLIC_API_TOKEN ?? '';
@@ -43,8 +45,9 @@ export async function syncWorkouts(db: SQLiteDatabase) {
     body: JSON.stringify({ workouts, sets, cardio }),
   });
   await setMeta(db, 'last_sync', new Date().toISOString());
-  const photos = await syncPhotos(db).catch(() => 0);
-  return { ...r, photos };
+  const photos = await syncPhotos(db).catch((e: Error) => `failed (${e.message})`);
+  const food = await syncFood(db).catch(() => null);
+  return { ...r, photos, meals: food?.meals ?? null };
 }
 
 /** Upload machine photos the server doesn't have yet. Returns how many went up. */
@@ -69,7 +72,7 @@ export async function syncPhotos(db: SQLiteDatabase) {
         body: form,
         signal: ctrl.signal,
       });
-      if (!res.ok) break;
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
       await db.runAsync('UPDATE exercise_photo SET synced = 1 WHERE id = ?', p.id);
       sent++;
     } finally {

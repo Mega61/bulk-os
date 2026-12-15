@@ -75,6 +75,43 @@ export async function migrate(db: SQLiteDatabase) {
       PRAGMA user_version = 5;
     `);
   }
+  if (v < 6) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS food (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        kcal REAL NOT NULL,
+        protein_g REAL NOT NULL,
+        carbs_g REAL NOT NULL,
+        fat_g REAL NOT NULL,
+        serving_g REAL,
+        source TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS meal (
+        id TEXT PRIMARY KEY,
+        eaten_at TEXT NOT NULL,
+        slot TEXT NOT NULL,
+        note TEXT,
+        source TEXT NOT NULL,
+        photo_uri TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_meal_eaten ON meal(eaten_at);
+      CREATE TABLE IF NOT EXISTS meal_item (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        meal_id TEXT NOT NULL REFERENCES meal(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        grams REAL NOT NULL,
+        kcal REAL NOT NULL,
+        protein_g REAL NOT NULL,
+        carbs_g REAL NOT NULL,
+        fat_g REAL NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_item_meal ON meal_item(meal_id);
+      PRAGMA user_version = 6;
+    `);
+  }
 }
 
 export type WorkoutRow = {
