@@ -6,13 +6,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { blockWeek, plannedSet, restFor, targetFor, workingSets } from '@/domain/plan';
-import { cardioLabel } from '@/domain/cardio';
+import { cardioLabel, whenOf, type CardioWhen } from '@/domain/cardio';
 import { SESSIONS, type SessionKey, type Slot } from '@/domain/program';
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
-import { setMeta, syncWorkouts } from '@/store/api';
+import { getMeta, setMeta, syncWorkouts } from '@/store/api';
 import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
+import { removeSet, setCardioWhen, updateSet } from '@/store/sets';
 import { clearPlan, defaultPlan, loadPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
 import { nextSet, plannedLabel } from '@/surfaces/next';
@@ -21,6 +22,7 @@ import { CARDIO, type CardioKind } from '@/domain/cardio';
 import { ExerciseSheet } from '@/ui/ExerciseSheet';
 import { Button, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm } from '@/ui/kit';
 import { CardioSheet } from '@/ui/CardioSheet';
+import { SetEditSheet, type SetEdit } from '@/ui/SetEditSheet';
 import { C, F, R, S, T } from '@/ui/theme';
 
 type Last = Awaited<ReturnType<typeof lastPerformance>>;
@@ -46,12 +48,14 @@ export default function SessionScreen() {
   const [units, setUnits] = useState<Record<string, Unit>>({});
   const [cardio, setCardio] = useState<CardioRow[]>([]);
   const [cardioOpen, setCardioOpen] = useState(false);
+  const [editing, setEditing] = useState<SetRow | null>(null);
+  const [restOn, setRestOn] = useState(true);
   const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
 
   const doneFor = (i: number, list = sets) => list.filter((s) => s.slot_index === i).length;
   const isComplete = (i: number, list = sets) => doneFor(i, list) >= targetFor(session.slots[i], week).sets;
   const autoActive = order.find((i) => !isComplete(i)) ?? null;
-  const active = focus !== null && !isComplete(focus) ? focus : autoActive;
+  const active = focus ?? autoActive;
   const totalTarget = session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0);
 
   // Resume an unfinished workout of this session, or start from the preview's plan.
@@ -72,6 +76,7 @@ export default function SessionScreen() {
         setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', open.id));
       }
       setNames(session.slots.map((s, i) => rows.find((r) => r.slot_index === i)?.exercise ?? plan.names[i] ?? s.exercise));
+      setRestOn((await getMeta(db, 'rest_on')) !== '0');
       const until = Number((await db.getFirstAsync<{ value: string }>("SELECT value FROM meta WHERE key = 'rest_until'"))?.value ?? 0);
       if (open && until > Date.now()) setRest({ until, total: Math.round((until - Date.now()) / 1000) });
       setLoaded(true);
@@ -128,9 +133,11 @@ export default function SessionScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
     const secs = restFor(session.slots[slotIndex]);
-    const until = Date.now() + secs * 1000;
-    setRest({ until, total: secs });
-    await setMeta(db, 'rest_until', String(until));
+    if (restOn) {
+      const until = Date.now() + secs * 1000;
+      setRest({ until, total: secs });
+      await setMeta(db, 'rest_until', String(until));
+    }
 
     if (isComplete(slotIndex, nextSets)) {
       setFocus(null);
@@ -138,12 +145,14 @@ export default function SessionScreen() {
       if (nextIdx !== undefined) setTimeout(() => scrollToSlot(nextIdx), 300);
     }
 
-    const w = await db.getFirstAsync<WorkoutRow>('SELECT * FROM workout WHERE id = ?', id);
-    const n = w ? await nextSet(db, w) : null;
-    await scheduleRestEnd(
-      secs,
-      n ? `${n.exercise} · set ${n.setNumber}/${n.setsTarget} · ${plannedLabel(n.planned, n.unit)}` : 'All sets done: finish the session',
-    );
+    if (restOn) {
+      const w = await db.getFirstAsync<WorkoutRow>('SELECT * FROM workout WHERE id = ?', id);
+      const n = w ? await nextSet(db, w) : null;
+      await scheduleRestEnd(
+        secs,
+        n ? `${n.exercise} · set ${n.setNumber}/${n.setsTarget} · ${plannedLabel(n.planned, n.unit)}` : 'All sets done: finish the session',
+      );
+    }
     await refreshSurfaces(db);
   };
 
@@ -177,6 +186,32 @@ export default function SessionScreen() {
         await refreshSurfaces(db);
       },
     });
+
+  const saveEdit = async (row: SetRow, e: SetEdit) => {
+    setEditing(null);
+    await updateSet(db, row.id, e);
+    setSets((prev) => prev.map((s) => (s.id === row.id ? { ...s, ...e } : s)));
+    await refreshSurfaces(db);
+  };
+  const deleteEdited = async (row: SetRow) => {
+    setEditing(null);
+    await removeSet(db, row.id);
+    setSets((prev) => prev.filter((s) => s.id !== row.id));
+    await refreshSurfaces(db);
+  };
+
+  const toggleRest = async () => {
+    const next = !restOn;
+    setRestOn(next);
+    await setMeta(db, 'rest_on', next ? '1' : '0');
+    if (!next) await skipRest();
+  };
+
+  const flipCardio = async (c: CardioRow) => {
+    const w: CardioWhen = whenOf(c.notes) === 'before' ? 'after' : 'before';
+    await setCardioWhen(db, c.id, w);
+    await reloadCardio();
+  };
 
   const rename = async (i: number, n: string) => {
     setNames((prev) => prev.map((p, j) => (j === i ? n : p)));
@@ -238,7 +273,12 @@ export default function SessionScreen() {
           <Text style={T.label}>
             <Text style={{ color: C.text, fontFamily: F.display, fontSize: 18 }}>{sets.length}</Text> / {totalTarget} sets
           </Text>
-          {rest ? <RestPill rest={rest} onSkip={skipRest} /> : <Text style={T.label}>{allDone ? 'All sets done' : 'Ready'}</Text>}
+          <View style={styles.headerRight}>
+            {rest ? <RestPill rest={rest} onSkip={skipRest} /> : <Text style={T.label}>{allDone ? 'All sets done' : restOn ? 'Ready' : 'Timer off'}</Text>}
+            <Pressable onPress={toggleRest} style={styles.timerBtn} accessibilityLabel={restOn ? 'Turn rest timer off' : 'Turn rest timer on'}>
+              <Icon name={restOn ? 'timer-outline' : 'timer-off-outline'} color={restOn ? C.text : C.muted} />
+            </Pressable>
+          </View>
         </View>
         <ProgressBar value={sets.length} total={totalTarget} />
       </View>
@@ -261,7 +301,7 @@ export default function SessionScreen() {
                   onUnit={(u) => changeUnit(names[i], u)}
                   onRename={(n) => rename(i, n)}
                   onSave={saveSet}
-                  onDelete={deleteSet}
+                  onEdit={setEditing}
                 />
               ) : isComplete(i) ? (
                 <DoneRow slot={slot} name={names[i]} week={week} logged={logged} unit={unitOf(names[i])} onPress={() => setFocus(i)} onDelete={deleteSet} />
@@ -287,10 +327,11 @@ export default function SessionScreen() {
           <Button kind="tonal" icon="plus" label="Add cardio" onPress={openCardio} />
         </View>
         {cardio.map((c) => (
-          <View key={c.id} style={styles.cardioRow}>
+          <Pressable key={c.id} style={styles.cardioRow} onPress={() => flipCardio(c)} accessibilityHint="Switch before or after lifting">
             <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
             <Text style={[T.body, { flex: 1 }]}>{cardioLabel(c)}</Text>
-          </View>
+            <Text style={T.label}>{whenOf(c.notes) === 'before' ? 'Before' : whenOf(c.notes) === 'after' ? 'After' : ''}</Text>
+          </Pressable>
         ))}
 
         <Button
@@ -303,7 +344,16 @@ export default function SessionScreen() {
         />
       </ScrollView>
       {sheet}
-      <CardioSheet visible={cardioOpen} workoutId={workoutId} onClose={() => setCardioOpen(false)} onSaved={reloadCardio} />
+      <CardioSheet
+        visible={cardioOpen}
+        workoutId={workoutId}
+        defaultWhen={sets.length ? 'after' : 'before'}
+        onClose={() => setCardioOpen(false)}
+        onSaved={reloadCardio}
+      />
+      {editing ? (
+        <SetEditSheet key={editing.id} set={editing} onSave={(e) => saveEdit(editing, e)} onDelete={() => deleteEdited(editing)} onClose={() => setEditing(null)} />
+      ) : null}
     </View>
   );
 }
@@ -376,7 +426,7 @@ function ActiveCard({
   onUnit,
   onRename,
   onSave,
-  onDelete,
+  onEdit,
 }: {
   unit: Unit;
   onUnit: (u: Unit) => void;
@@ -388,7 +438,7 @@ function ActiveCard({
   logged: SetRow[];
   onRename: (n: string) => void;
   onSave: (slotIndex: number, weight: number, reps: number, rir: number | null, unit: Unit, weightIn: number) => Promise<void>;
-  onDelete: (row: SetRow) => void;
+  onEdit: (row: SetRow) => void;
 }) {
   const db = useSQLiteContext();
   const t = targetFor(slot, week);
@@ -404,7 +454,8 @@ function ActiveCard({
 
   // Inputs show the planned set; edits apply until the plan changes (a set is logged, history loads, swap).
   const plan = plannedSet(slot, week, logged, last?.sets);
-  const sig = `${logged.length}|${last?.date ?? ''}|${name}|${unit}`;
+  // Not keyed on the unit: switching kg/lb keeps a typed number (it's what the plates say).
+  const sig = `${logged.length}|${last?.date ?? ''}|${name}`;
   const [edit, setEdit] = useState<{ sig: string; weight?: string; reps?: string; rir?: number | null }>({ sig: '' });
   const cur = edit.sig === sig ? edit : { sig };
   const prevLogged = logged.at(-1);
@@ -447,7 +498,13 @@ function ActiveCard({
             {name}
           </Text>
           <Text style={[T.bodyStrong, { color: C.muted, marginTop: 2 }]}>
-            Set <Text style={{ color: C.text }}>{Math.min(done + 1, t.sets)}</Text> of {t.sets} · {t.reps} reps · RIR {failureSet ? '0' : t.rir}
+            {done >= t.sets ? (
+              `All ${t.sets} sets done · tap one to fix it`
+            ) : (
+              <>
+                Set <Text style={{ color: C.text }}>{done + 1}</Text> of {t.sets} · {t.reps} reps · RIR {failureSet ? '0' : t.rir}
+              </>
+            )}
           </Text>
         </Pressable>
         <Pressable onPress={() => setMenu(true)} style={styles.moreBtn} accessibilityLabel={`Options for ${name}`}>
@@ -458,7 +515,7 @@ function ActiveCard({
       {logged.length ? (
         <View style={styles.loggedWrap}>
           {logged.map((s) => (
-            <Pressable key={s.id} onLongPress={() => onDelete(s)} style={styles.loggedChip} accessibilityHint="Long-press to delete">
+            <Pressable key={s.id} onPress={() => onEdit(s)} style={styles.loggedChip} accessibilityHint="Tap to edit">
               <Icon name="check" size={16} color={C.done} />
               <Text style={T.bodyStrong}>{fmtSet(s, unit)}</Text>
               {s.rir !== null ? <Text style={T.caption}>@{s.rir}</Text> : null}
@@ -558,6 +615,8 @@ function localStamp() {
 
 const styles = StyleSheet.create({
   header: { paddingHorizontal: S.lg, paddingBottom: S.md, gap: S.sm, backgroundColor: C.bg, borderBottomWidth: 1, borderBottomColor: C.lineSoft },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: S.xs },
+  timerBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -S.sm },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 40 },
   page: { padding: S.lg, paddingBottom: 64, gap: S.sm },
   doneRow: {

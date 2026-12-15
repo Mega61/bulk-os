@@ -21,7 +21,7 @@ export async function setupNotifications() {
     handleNotification: async (n) => ({
       // Inside the app the rest bar already shows the timer; don't double up.
       shouldShowBanner: n.request.identifier !== REST_ID && n.request.identifier !== WORKOUT_ID,
-      shouldShowList: true,
+      shouldShowList: n.request.identifier !== REST_ID,
       shouldPlaySound: false,
       shouldSetBadge: false,
     }),

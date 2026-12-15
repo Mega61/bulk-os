@@ -3,7 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { CARDIO, FIELD, type CardioField, type CardioKind } from '@/domain/cardio';
+import { CARDIO, FIELD, whenNote, type CardioField, type CardioKind, type CardioWhen } from '@/domain/cardio';
 import { getMeta, setMeta } from '@/store/api';
 
 import { Button, Chip, Stepper, type IconName } from './kit';
@@ -20,28 +20,33 @@ function localStamp() {
 export function CardioSheet({
   visible,
   workoutId,
+  defaultWhen,
   onClose,
   onSaved,
 }: {
   visible: boolean;
   workoutId: string | null;
+  /** Inside a workout: preselect before/after lifting. */
+  defaultWhen?: CardioWhen;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const db = useSQLiteContext();
   const [kind, setKind] = useState<CardioKind>('stairmaster');
   const [vals, setVals] = useState<Values>({});
+  const [when, setWhen] = useState<CardioWhen | undefined>(defaultWhen);
 
   // Last used kind and its values, so a repeat session is one tap.
   useEffect(() => {
     if (!visible) return;
     (async () => {
       const k = ((await getMeta(db, 'cardio:kind')) as CardioKind) || 'stairmaster';
+      setWhen(defaultWhen);
       setKind(k);
       const raw = await getMeta(db, `cardio:last:${k}`);
       setVals(raw ? JSON.parse(raw) : {});
     })();
-  }, [db, visible]);
+  }, [db, visible, defaultWhen]);
 
   const pick = async (k: CardioKind) => {
     setKind(k);
@@ -64,8 +69,8 @@ export function CardioSheet({
     }
     const get = (f: CardioField) => (fields.includes(f) ? num(f) : null);
     await db.runAsync(
-      `INSERT INTO cardio (workout_id, kind, minutes, speed, incline, level, distance_km, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO cardio (workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       workoutId,
       kind,
       minutes,
@@ -73,6 +78,7 @@ export function CardioSheet({
       get('incline'),
       get('level'),
       get('distance_km'),
+      when ? whenNote(when) : null,
       localStamp(),
     );
     await setMeta(db, 'cardio:kind', kind);
@@ -94,6 +100,13 @@ export function CardioSheet({
                 <Chip key={k} label={CARDIO[k].name} icon={CARDIO[k].icon as IconName} selected={k === kind} onPress={() => pick(k)} />
               ))}
             </View>
+            {when ? (
+              <View style={styles.kinds}>
+                {(['before', 'after'] as const).map((w) => (
+                  <Chip key={w} label={w === 'before' ? 'Before lifting' : 'After lifting'} selected={w === when} onPress={() => setWhen(w)} />
+                ))}
+              </View>
+            ) : null}
             <View style={{ gap: S.md, marginTop: S.lg }}>
               {fields.map((f) => (
                 <View key={f} style={{ gap: 4 }}>

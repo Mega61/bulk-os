@@ -1,18 +1,21 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { e1rm, targetFor, workingSets } from '@/domain/plan';
-import { cardioLabel } from '@/domain/cardio';
+import { cardioLabel, whenOf } from '@/domain/cardio';
 import { SESSIONS, type SessionKey } from '@/domain/program';
 import { showKg } from '@/domain/units';
+import { syncWorkouts } from '@/store/api';
 import type { CardioRow, SetRow, WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
+import { removeSet, setCardioWhen, updateSet } from '@/store/sets';
 import { CARDIO, type CardioKind } from '@/domain/cardio';
 import { fmtDayLong } from '@/ui/format';
 import { Button, Card, Icon, Tally } from '@/ui/kit';
-import { C, S, T } from '@/ui/theme';
+import { SetEditSheet } from '@/ui/SetEditSheet';
+import { C, R, S, T } from '@/ui/theme';
 
 type Line = { slot: number; exercise: string; sets: SetRow[]; target: number; best: number; prev: number | null };
 
@@ -26,6 +29,9 @@ export default function Summary() {
   const [w, setW] = useState<WorkoutRow | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [cardio, setCardio] = useState<CardioRow[]>([]);
+  const [editing, setEditing] = useState<SetRow | null>(null);
+  const [rev, setRev] = useState(0);
+  const reload = () => setRev((r) => r + 1);
 
   useEffect(() => {
     (async () => {
@@ -47,7 +53,7 @@ export default function Summary() {
       setLines(out);
       setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', id));
     })();
-  }, [db, id]);
+  }, [db, id, rev]);
 
   if (!w) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
@@ -89,9 +95,15 @@ export default function Summary() {
                 </View>
                 {l.sets.length ? (
                   <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                    <Text style={[T.label, { color: C.text, flex: 1 }]} numberOfLines={2}>
-                      {l.sets.map((s) => `${s.unit === 'lb' && s.weight_in != null ? `${s.weight_in}lb` : showKg(s.weight_kg, 'kg')}×${s.reps}${s.rir !== null ? `@${s.rir}` : ''}`).join('   ')}
-                    </Text>
+                    <View style={styles.setWrap}>
+                      {l.sets.map((s) => (
+                        <Pressable key={s.id} onPress={() => setEditing(s)} style={styles.setChip} accessibilityHint="Tap to edit">
+                          <Text style={[T.label, { color: C.text }]}>
+                            {`${s.unit === 'lb' && s.weight_in != null ? `${s.weight_in}lb` : showKg(s.weight_kg, 'kg')}×${s.reps}${s.rir !== null ? `@${s.rir}` : ''}`}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
                     {delta !== null ? (
                       <Text style={[T.label, { color: delta > 0 ? C.done : delta < 0 ? C.warn : C.muted }]}>
                         e1RM {delta > 0 ? '+' : ''}
@@ -107,10 +119,17 @@ export default function Summary() {
           })}
         </View>
         {cardio.map((c) => (
-          <Card key={c.id} style={{ padding: S.md, marginTop: S.sm }}>
+          <Card
+            key={c.id}
+            style={{ padding: S.md, marginTop: S.sm }}
+            onPress={async () => {
+              await setCardioWhen(db, c.id, whenOf(c.notes) === 'before' ? 'after' : 'before');
+              reload();
+            }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.sm }}>
               <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
-              <Text style={T.bodyStrong}>{cardioLabel(c)}</Text>
+              <Text style={[T.bodyStrong, { flex: 1 }]}>{cardioLabel(c)}</Text>
+              <Text style={T.label}>{whenOf(c.notes) === 'before' ? 'Before' : whenOf(c.notes) === 'after' ? 'After' : 'Before / after?'}</Text>
             </View>
           </Card>
         ))}
@@ -124,12 +143,33 @@ export default function Summary() {
         </Text>
         <Button label="Done" size="lg" style={{ marginTop: S.xl }} onPress={() => router.replace('/')} />
       </ScrollView>
+      {editing ? (
+        <SetEditSheet
+          key={editing.id}
+          set={editing}
+          onClose={() => setEditing(null)}
+          onSave={async (e) => {
+            setEditing(null);
+            await updateSet(db, editing.id, e);
+            reload();
+            syncWorkouts(db).catch(() => {});
+          }}
+          onDelete={async () => {
+            setEditing(null);
+            await removeSet(db, editing.id);
+            reload();
+            syncWorkouts(db).catch(() => {});
+          }}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   page: { padding: S.lg, paddingBottom: S.xxl },
+  setWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 },
+  setChip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: S.md },
   banner: {
     flexDirection: 'row',
