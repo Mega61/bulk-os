@@ -64,10 +64,10 @@
             {
               "name": "Today",
               "displayName": "bulk-os: Today",
-              "description": "Today's session or your next set. Tap to open.",
+              "description": "Your next set with a one-tap log button, or today's session.",
               "android": {
                 "targetCellWidth": 4,
-                "targetCellHeight": 2
+                "targetCellHeight": 3
               }
             }
           ]

@@ -113,8 +113,8 @@ export async function refreshSurfaces(db: SQLiteDatabase) {
     await Notifications.scheduleNotificationAsync({
       identifier: WORKOUT_ID,
       content: {
-        title: s.title,
-        body: `${s.line1}\n${s.line2}`,
+        title: s.mode === 'active' ? `${s.title} · ${s.line2}` : s.kicker,
+        body: s.mode === 'active' ? `${s.line1}\n${s.kicker.toLowerCase()}` : s.line1,
         categoryIdentifier: 'workout',
         sticky: true,
         autoDismiss: false,
