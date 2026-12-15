@@ -17,7 +17,7 @@ import { C, F, R, S, T } from '@/ui/theme';
 
 type Flow =
   | { kind: 'busy'; label: string }
-  | { kind: 'meal'; draft: MealDraft; error?: string }
+  | { kind: 'meal'; draft: MealDraft; error?: string; pickFirst?: boolean }
   | { kind: 'quick'; slot: SlotKey }
   | { kind: 'label'; guess: FoodDef }
   | { kind: 'recipes' }
@@ -195,6 +195,7 @@ export default function Food() {
           key={flow.draft.id ?? flow.draft.eaten_at}
           draft={flow.draft}
           error={flow.error}
+          pickFirst={flow.pickFirst}
           onSave={save}
           onClose={() => setFlow(null)}
           onDelete={
@@ -212,6 +213,9 @@ export default function Food() {
         <QuickAddSheet
           slot={flow.slot}
           onClose={() => setFlow(null)}
+          onBlank={() =>
+            setFlow({ kind: 'meal', pickFirst: true, draft: { eaten_at: localStamp(), slot: flow.slot, note: null, source: 'manual', photo_uri: null, items: [] } })
+          }
           onPick={(tpl) =>
             setFlow({ kind: 'meal', draft: { eaten_at: localStamp(), slot: flow.slot, note: tpl.name, source: 'template', photo_uri: null, items: tpl.items } })
           }

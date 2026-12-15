@@ -41,19 +41,21 @@ export function Busy({ label, onClose }: { label: string; onClose: () => void })
 export function MealSheet({
   draft,
   error,
+  pickFirst,
   onSave,
   onDelete,
   onClose,
 }: {
   draft: MealDraft;
   error?: string;
+  pickFirst?: boolean; // empty meal: open the food search straight away
   onSave: (m: MealDraft) => void;
   onDelete?: () => void;
   onClose: () => void;
 }) {
   const [slot, setSlot] = useState<SlotKey>(draft.slot);
   const [items, setItems] = useState<Item[]>(draft.items);
-  const [picking, setPicking] = useState<number | 'new' | null>(null);
+  const [picking, setPicking] = useState<number | 'new' | null>(pickFirst ? 'new' : null);
   const t = totals(items);
 
   const setGrams = (i: number, grams: number) => setItems(items.map((it, j) => (j === i ? { ...it, grams: Math.max(0, grams) } : it)));
@@ -163,12 +165,30 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
 }
 
 /** One-tap meals from the plan, the current slot first. */
-export function QuickAddSheet({ slot, onPick, onClose }: { slot: SlotKey; onPick: (t: (typeof TEMPLATES)[number]) => void; onClose: () => void }) {
+export function QuickAddSheet({
+  slot,
+  onPick,
+  onBlank,
+  onClose,
+}: {
+  slot: SlotKey;
+  onPick: (t: (typeof TEMPLATES)[number]) => void;
+  onBlank: () => void;
+  onClose: () => void;
+}) {
   const ordered = [...TEMPLATES].sort((a, b) => Number(b.slot === slot) - Number(a.slot === slot));
   return (
     <Sheet onClose={onClose} tall>
       <Text style={T.title}>Quick add</Text>
       <ScrollView style={{ marginTop: S.md }}>
+        <Pressable style={styles.pickRow} onPress={onBlank} android_ripple={{ color: C.lineSoft }}>
+          <Icon name="barcode-scan" color={C.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={T.bodyStrong}>From my foods</Text>
+            <Text style={T.caption}>Your labels, batches and the basics</Text>
+          </View>
+          <Icon name="chevron-right" color={C.muted} />
+        </Pressable>
         {ordered.map((t) => {
           const tt = totals(t.items);
           return (
