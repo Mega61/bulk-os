@@ -1,6 +1,4 @@
-import { Directory, File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
-import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
@@ -9,9 +7,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SLOTS, slotFor, slotName, totals, type FoodDef, type Item, type SlotKey } from '@/domain/food';
 import { loadTargets, type Targets } from '@/store/api';
 import { analyzePhoto, catalog, deleteMeal, localStamp, mealsOn, saveFood, saveMeal, syncFood, type Meal } from '@/store/food';
+import { openBatch, servingItem, type Recipe } from '@/store/recipes';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
 import { Busy, LabelSheet, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
 import { Button, Icon, ProgressBar } from '@/ui/kit';
+import { CookSheet, RecipeEditor, RecipesSheet } from '@/ui/RecipeSheets';
+import { snap } from '@/ui/snap';
 import { C, F, R, S, T } from '@/ui/theme';
 
 type Flow =
@@ -19,21 +20,12 @@ type Flow =
   | { kind: 'meal'; draft: MealDraft; error?: string }
   | { kind: 'quick'; slot: SlotKey }
   | { kind: 'label'; guess: FoodDef }
+  | { kind: 'recipes' }
+  | { kind: 'recipe'; recipe: Recipe | null }
+  | { kind: 'cook'; recipe: Recipe }
   | null;
 
 const r0 = (n: number) => Math.round(n);
-
-async function snap(folder: string) {
-  const perm = await ImagePicker.requestCameraPermissionsAsync();
-  if (!perm.granted) return null;
-  const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.5 });
-  if (res.canceled || !res.assets?.[0]) return null;
-  const dir = new Directory(Paths.document, folder);
-  if (!dir.exists) dir.create();
-  const dest = new File(dir, `${Date.now()}.jpg`);
-  await new File(res.assets[0].uri).copy(dest);
-  return dest.uri;
-}
 
 /** Prefer your scanned labels over the model's generic per-100 g guess when the names match. */
 async function preferLabels(db: ReturnType<typeof useSQLiteContext>, items: Item[]) {
@@ -98,6 +90,25 @@ export default function Food() {
     }
   };
 
+  const plate = (f: FoodDef, note: string): MealDraft => ({
+    eaten_at: localStamp(),
+    slot: slotFor(),
+    note,
+    source: 'recipe',
+    photo_uri: null,
+    items: [{ name: f.name, grams: f.serving_g ?? 300, kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g }],
+  });
+
+  // Servings recipe → one serving; batch → a plate from the batch in the fridge, or weigh a new batch.
+  const useRecipe = async (r: Recipe) => {
+    if (!r.batch) {
+      setFlow({ kind: 'meal', draft: { eaten_at: localStamp(), slot: slotFor(), note: r.name, source: 'recipe', photo_uri: null, items: [servingItem(r)] } });
+      return;
+    }
+    const open = await openBatch(db, r);
+    setFlow(open ? { kind: 'meal', draft: plate(open, r.name) } : { kind: 'cook', recipe: r });
+  };
+
   const scanLabel = async () => {
     const uri = await snap('labels');
     if (!uri) return;
@@ -135,6 +146,7 @@ export default function Food() {
           <Button label="Quick add" kind="tonal" icon="lightning-bolt" style={{ flex: 1 }} onPress={() => setFlow({ kind: 'quick', slot: slotFor() })} />
           <Button label="Scan label" kind="outline" icon="barcode-scan" style={{ flex: 1 }} onPress={scanLabel} />
         </View>
+        <Button label="Recipes" kind="outline" icon="chef-hat" style={{ marginTop: S.sm }} onPress={() => setFlow({ kind: 'recipes' })} />
 
         <View style={{ gap: S.sm, marginTop: S.xl }}>
           {meals.map((m) => {
@@ -191,6 +203,28 @@ export default function Food() {
           onPick={(tpl) =>
             setFlow({ kind: 'meal', draft: { eaten_at: localStamp(), slot: flow.slot, note: tpl.name, source: 'template', photo_uri: null, items: tpl.items } })
           }
+        />
+      ) : null}
+      {flow?.kind === 'recipes' ? (
+        <RecipesSheet
+          onClose={() => setFlow(null)}
+          onUse={useRecipe}
+          onEdit={(recipe) => setFlow({ kind: 'recipe', recipe })}
+          onCook={(recipe) => setFlow({ kind: 'cook', recipe })}
+        />
+      ) : null}
+      {flow?.kind === 'recipe' ? (
+        <RecipeEditor recipe={flow.recipe} onSaved={() => setFlow({ kind: 'recipes' })} onClose={() => setFlow({ kind: 'recipes' })} />
+      ) : null}
+      {flow?.kind === 'cook' ? (
+        <CookSheet
+          recipe={flow.recipe}
+          onClose={() => setFlow(null)}
+          onCooked={(f) => {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            syncFood(db).catch(() => {});
+            setFlow({ kind: 'meal', draft: plate(f, flow.recipe.name) });
+          }}
         />
       ) : null}
       {flow?.kind === 'label' ? (

@@ -13,7 +13,7 @@ export type MealDraft = Omit<Meal, 'id'> & { id?: string };
 const r0 = (n: number) => Math.round(n);
 
 /** Bottom sheet shell shared by the food sheets (brand sheet, never a system dialog). */
-function Sheet({ visible = true, onClose, children, tall }: { visible?: boolean; onClose: () => void; children: ReactNode; tall?: boolean }) {
+export function Sheet({ visible = true, onClose, children, tall }: { visible?: boolean; onClose: () => void; children: ReactNode; tall?: boolean }) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={styles.scrim} onPress={onClose}>
@@ -153,6 +153,7 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
               </Text>
             </View>
             {f.source === 'label' ? <Icon name="barcode-scan" size={18} color={C.muted} /> : null}
+            {f.source === 'batch' ? <Icon name="pot-steam-outline" size={18} color={C.muted} /> : null}
           </Pressable>
         ))}
         {q && !shown.length ? <Text style={[T.body, { color: C.muted, padding: S.md }]}>Nothing called that yet. Scan its label to add it.</Text> : null}

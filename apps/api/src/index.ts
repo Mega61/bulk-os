@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import { migrate, pool } from './db.js';
 import { foodRoutes } from './food.js';
+import { tandoorRoutes } from './tandoor.js';
 import { local } from './time.js';
 import { dailyFirst, ema, weeklyRate } from './trend.js';
 
@@ -121,6 +122,7 @@ app.post('/v1/sync/workouts', async (c) => {
 
 // ---------- food (phone → server, photo → Gemini) ----------
 foodRoutes(app);
+tandoorRoutes(app);
 
 // ---------- machine photos (phone → server) ----------
 app.post('/v1/photos', async (c) => {

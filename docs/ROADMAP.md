@@ -20,6 +20,7 @@ Each phase is a GitHub milestone. Every phase ends with something usable on the 
 - ICBF Colombian food table extracted to `food_reference` (+ USDA fallback)
 - Meal photo pipeline (items + grams → nutrients computed in code)
 - Review/correct UI, meal templates, remaining-macros view
+- Recipes stored in Tandoor (API proxy, never opened directly): servings recipes and weighed batches, ingredient labels write Tandoor nutrition
 - "Next meal" suggestion (protein per meal, timing around training)
 
 ## Phase 3: Training engine

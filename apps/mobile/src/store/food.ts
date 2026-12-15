@@ -14,14 +14,17 @@ export function localStamp(d = new Date()) {
 }
 export const today = () => localStamp().slice(0, 10);
 
-/** Your saved foods (labels first), then the generic table. */
+/** Batches still in the fridge, then your saved foods (newest first), then the generic table. */
 export async function catalog(db: SQLiteDatabase): Promise<(FoodDef & { source: string })[]> {
-  const mine = await db.getAllAsync<SavedFood>('SELECT * FROM food ORDER BY created_at DESC');
+  const mine = await db.getAllAsync<SavedFood>(
+    "SELECT * FROM food WHERE source != 'batch' OR created_at >= ? ORDER BY source = 'batch' DESC, created_at DESC",
+    new Date(Date.now() - 5 * 86_400_000).toISOString(),
+  );
   const names = new Set(mine.map((f) => f.name.toLowerCase()));
   return [...mine, ...GENERIC.filter((g) => !names.has(g.name.toLowerCase())).map((g) => ({ ...g, source: 'generic' }))];
 }
 
-export async function saveFood(db: SQLiteDatabase, f: FoodDef, source: 'label' | 'ai' | 'custom') {
+export async function saveFood(db: SQLiteDatabase, f: FoodDef, source: 'label' | 'ai' | 'custom' | 'batch') {
   await db.runAsync(
     'INSERT INTO food (name, kcal, protein_g, carbs_g, fat_g, serving_g, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     f.name,
