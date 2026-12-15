@@ -42,6 +42,7 @@ export function MealSheet({
   draft,
   error,
   pickFirst,
+  slots = SLOTS,
   onSave,
   onDelete,
   onClose,
@@ -49,6 +50,7 @@ export function MealSheet({
   draft: MealDraft;
   error?: string;
   pickFirst?: boolean; // empty meal: open the food search straight away
+  slots?: typeof SLOTS; // today's sensible slots; the meal's own slot is always shown
   onSave: (m: MealDraft) => void;
   onDelete?: () => void;
   onClose: () => void;
@@ -78,7 +80,7 @@ export function MealSheet({
         {error ? <Text style={[T.body, { color: C.warn, marginTop: S.sm }]}>{error}</Text> : null}
 
         <View style={styles.chips}>
-          {SLOTS.map((s) => (
+          {SLOTS.filter((s) => s.key === slot || slots.some((x) => x.key === s.key)).map((s) => (
             <Chip key={s.key} label={s.name} selected={s.key === slot} onPress={() => setSlot(s.key)} />
           ))}
         </View>
