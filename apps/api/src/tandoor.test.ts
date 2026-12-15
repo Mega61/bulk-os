@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { per100, summarize, toGrams, type TConversion, type TFood } from './tandoor.ts';
+import { fold, per100, summarize, toGrams, type TConversion, type TFood } from './tandoor.ts';
 
 const g = { id: 3, name: 'g', base_unit: 'g' };
 const cup = { id: 12, name: 'taza', base_unit: 'us_cup' };
@@ -57,4 +57,9 @@ test('summarize totals known ingredients and lists the rest', () => {
   assert.equal(Math.round(r.total.kcal), 194);
   assert.equal(r.raw_g, 340);
   assert.deepEqual(r.missing, ['Leche']);
+});
+
+test('fold makes search accent- and case-insensitive', () => {
+  assert.equal(fold('Semillas de Chía'), 'semillas de chia');
+  assert.ok(fold('Arándanos').includes(fold('arandanos')));
 });
