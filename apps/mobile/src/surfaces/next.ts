@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { blockWeek, plannedSet, sessionForToday, targetFor, weekRule, type Planned } from '@/domain/plan';
+import { blockWeek, estimateMinutes, plannedSet, sessionForToday, targetFor, weekRule, type Planned } from '@/domain/plan';
 import { SESSIONS, type SessionKey } from '@/domain/program';
 import { getMeta } from '@/store/api';
 import { showKg, type Unit } from '@/domain/units';
@@ -55,7 +55,19 @@ export async function nextSet(db: SQLiteDatabase, w: WorkoutRow): Promise<NextSe
   return null;
 }
 
-export type Snapshot = { title: string; line1: string; line2: string; url: string; active: boolean };
+/** What the widget and the workout notification show. Flat strings: the widget runtime can't compute. */
+export type Snapshot = {
+  mode: 'active' | 'done' | 'today' | 'rest';
+  active: boolean;
+  kicker: string; // small caps line: "PUSH · 7/12 SETS"
+  title: string; // the exercise, or "Push today"
+  line1: string; // the load: "24 kg × 8 · RIR 2"
+  line2: string; // "Set 2 of 3 · rest till 18:42"
+  progress: number; // 0..1 sets done
+  url: string; // tapping the widget
+  action: string; // big button label, '' for none
+  actionUrl: string;
+};
 
 export function plannedLabel(p: Planned, unit: Unit = 'kg') {
   return `${p.weight !== null ? `${showKg(p.weight, unit)} ${unit} × ` : ''}${p.reps} · RIR ${p.rir}`;
@@ -67,15 +79,24 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   if (w) {
     const n = await nextSet(db, w);
     const name = SESSIONS[w.session_key as SessionKey].name;
-    if (!n) return { title: `${name}: all sets done`, line1: 'Tap to finish the session', line2: '', url: `bulkos://session/${w.session_key}`, active: true };
+    const url = `bulkos://session/${w.session_key}`;
+    if (!n) {
+      return { mode: 'done', active: true, kicker: `${name.toUpperCase()} · ALL SETS DONE`, title: 'Nice work', line1: 'Finish to see your summary', line2: '', progress: 1, url, action: 'Finish', actionUrl: url };
+    }
     const restUntil = Number((await getMeta(db, 'rest_until')) ?? 0);
-    const restLeft = Math.ceil((restUntil - now.getTime()) / 1000);
+    const resting = restUntil > now.getTime();
     return {
-      title: `${name} · ${n.totalDone}/${n.totalTarget} sets`,
-      line1: `${n.exercise} · set ${n.setNumber}/${n.setsTarget}`,
-      line2: `${plannedLabel(n.planned, n.unit)}${restLeft > 0 ? ` · rest until ${new Date(restUntil).toTimeString().slice(0, 5)}` : ''}`,
-      url: `bulkos://session/${w.session_key}`,
+      mode: 'active',
       active: true,
+      kicker: `${name.toUpperCase()} · ${n.totalDone}/${n.totalTarget} SETS`,
+      title: n.exercise,
+      line1: plannedLabel(n.planned, n.unit),
+      line2: `Set ${n.setNumber} of ${n.setsTarget}${resting ? ` · rest till ${new Date(restUntil).toTimeString().slice(0, 5)}` : ''}`,
+      progress: n.totalTarget ? n.totalDone / n.totalTarget : 0,
+      url,
+      // A new stamp each refresh so a second tap logs the next set, not the same one again.
+      action: n.planned.weight !== null ? '✓  Log set' : 'Enter weight',
+      actionUrl: n.planned.weight !== null ? `${url}?logPlanned=${now.getTime()}` : url,
     };
   }
   const key = sessionForToday(now);
@@ -84,12 +105,19 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   const targets = await getMeta(db, 'targets');
   const t = targets ? (JSON.parse(targets) as { protein_g: number; trend_weight_kg: number | null }) : null;
   const food = t ? `Protein ${t.protein_g} g${t.trend_weight_kg ? ` · ${t.trend_weight_kg} kg` : ''}` : '';
-  if (!key) return { title: 'Rest day', line1: `Week ${week} · ${rule.label}`, line2: food, url: 'bulkos://', active: false };
+  const kicker = `WEEK ${week} · ${rule.label.toUpperCase()}`;
+  if (!key) return { mode: 'rest', active: false, kicker, title: 'Rest day', line1: 'Eat, sleep, grow', line2: food, progress: 0, url: 'bulkos://', action: '', actionUrl: '' };
+  const s = SESSIONS[key];
   return {
-    title: `${SESSIONS[key].name} today`,
-    line1: `Week ${week} · ${rule.label} · RIR ${rule.compoundRir}`,
-    line2: food || 'Tap to preview',
-    url: `bulkos://preview/${key}`,
+    mode: 'today',
     active: false,
+    kicker,
+    title: `${s.name} today`,
+    line1: `${s.slots.length} exercises · ~${estimateMinutes(s.slots, week)} min · RIR ${rule.compoundRir}`,
+    line2: food,
+    progress: 0,
+    url: `bulkos://preview/${key}`,
+    action: `▶  Start ${s.name.toLowerCase()}`,
+    actionUrl: `bulkos://session/${key}`,
   };
 }
