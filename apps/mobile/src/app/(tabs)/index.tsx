@@ -102,7 +102,7 @@ export default function Today() {
           <View style={styles.rowBetween}>
             <Text style={T.display}>{session.name}</Text>
             <Text style={[T.label, { textAlign: 'right' }]}>
-              {totalSets} sets{'\n'}~{estimateMinutes(session.slots, week)} min
+              {totalSets} sets{'\n'}~{estimateMinutes(session, week)} min
             </Text>
           </View>
           <Button

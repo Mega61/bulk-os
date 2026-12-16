@@ -1,3 +1,5 @@
+import type { SessionCardio } from './cardio';
+
 // The training block the phone runs. Each person's block comes from the server (GET /v1/me → program)
 // and is cached in SQLite; Juan's Block 1 below is the built-in fallback until his is uploaded.
 // Exercise names match the Liftoff export so "last time" lookups work.
@@ -19,13 +21,16 @@ export type Slot = {
 
 export type SessionKey = string;
 
-export type Session = { key: SessionKey; name: string; slots: Slot[] };
+export type Session = { key: SessionKey; name: string; slots: Slot[]; cardio?: SessionCardio };
+
+const WARMUP: SessionCardio = { before: { kind: 'stairmaster', minutes: 10, note: 'Warm-up' } };
 
 // Block 1: PPL (Mon–Wed) + Upper/Lower (Fri–Sat), arm priority.
 const JUAN_SESSIONS: Record<SessionKey, Session> = {
   push: {
     key: 'push',
     name: 'Push',
+    cardio: WARMUP,
     slots: [
       { exercise: 'Cable Overhead Tricep Extension', sets: 3, reps: [10, 12], kind: 'isolation', priority: true, note: 'Arms first', alts: ['Seated Dumbbell Tricep Extension', 'Lying Tricep Extension'] },
       { exercise: 'Dumbbell Bench Press', sets: 3, reps: [8, 10], kind: 'compound', note: 'Flat. Control the bottom (shoulder)', alts: ['Chest Press', 'Bench Press', 'Cable Chest Press'] },
@@ -38,6 +43,7 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
   pull: {
     key: 'pull',
     name: 'Pull',
+    cardio: WARMUP,
     slots: [
       { exercise: 'Bayesian Curl', sets: 3, reps: [10, 12], kind: 'isolation', priority: true, note: 'Arms first', alts: ['Cable Bicep Curl', 'Preacher Curl'] },
       { exercise: 'Pull Ups', sets: 3, reps: [6, 10], kind: 'compound', note: 'Add weight once you hit 10+', alts: ['Lat Pulldown', 'Chin Ups'] },
@@ -51,6 +57,7 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
   legs: {
     key: 'legs',
     name: 'Legs',
+    cardio: WARMUP,
     slots: [
       { exercise: 'Hack Squat', sets: 3, reps: [6, 8], kind: 'compound', priority: true, alts: ['Pendulum Squat', 'Smith Machine Squat', 'Sled Leg Press'] },
       { exercise: 'Lying Leg Curl', sets: 3, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Seated Leg Curl', 'Standing Leg Curl'] },
@@ -64,6 +71,7 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
   upper: {
     key: 'upper',
     name: 'Upper',
+    cardio: WARMUP,
     slots: [
       { exercise: 'Machine Bicep Curl', sets: 3, reps: [8, 12], kind: 'isolation', priority: true, note: 'Arms first, superset', supersetWith: 1, alts: ['Preacher Curl', 'Cable Bicep Curl'] },
       { exercise: 'Seated Dumbbell Tricep Extension', sets: 3, reps: [8, 12], kind: 'isolation', priority: true, note: 'Superset', supersetWith: 0, alts: ['Cable Overhead Tricep Extension'] },
@@ -77,6 +85,7 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
   lower: {
     key: 'lower',
     name: 'Lower',
+    cardio: WARMUP,
     slots: [
       { exercise: 'Sled Leg Press', sets: 3, reps: [8, 12], kind: 'compound', priority: true, alts: ['Hack Squat', 'Pendulum Squat'] },
       { exercise: 'Romanian Deadlift', sets: 3, reps: [8, 10], kind: 'compound', priority: true, alts: ['Machine RDL', 'Dumbbell Romanian Deadlift', 'Stiff Leg Deadlift'] },
@@ -184,7 +193,7 @@ export type ProgramData = {
   summary?: string; // one line for the Train tab
   weeks: WeekRule[];
   weekdays: (SessionKey | null)[]; // 0 = Sunday … 6 = Saturday
-  sessions: Record<SessionKey, { name: string; slots: Slot[] }>;
+  sessions: Record<SessionKey, { name: string; slots: Slot[]; cardio?: SessionCardio }>;
   primary?: Record<string, string[]>;
 };
 

@@ -88,6 +88,16 @@ const Slot = z.object({
   // e.g. an injured shoulder: hold RIR 3 until week 3
   rirHold: z.object({ rir: z.string(), untilWeek: z.number().int() }).optional(),
 });
+// Cardio the session asks for before / after the lifting (kinds match the phone's machines).
+const CardioPlan = z.object({
+  kind: z.enum(['stairmaster', 'treadmill', 'bike', 'elliptical', 'other']),
+  minutes: z.number().positive(),
+  speed: z.number().optional(),
+  incline: z.number().optional(),
+  level: z.number().optional(),
+  note: z.string().optional(),
+});
+const SessionCardio = z.object({ before: CardioPlan.optional(), after: CardioPlan.optional() });
 const Week = z.object({
   label: z.string(),
   compoundRir: z.string(),
@@ -103,7 +113,7 @@ export const Program = z
     start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     weeks: z.array(Week).min(1),
     weekdays: z.array(z.string().nullable()).length(7), // 0 = Sunday
-    sessions: z.record(z.string(), z.object({ name: z.string(), slots: z.array(Slot).min(1) })),
+    sessions: z.record(z.string(), z.object({ name: z.string(), slots: z.array(Slot).min(1), cardio: SessionCardio.optional() })),
     primary: z.record(z.string(), z.array(z.string())).default({}),
   })
   .refine((p) => p.weekdays.every((k) => k === null || k in p.sessions), 'every weekday must name a session');

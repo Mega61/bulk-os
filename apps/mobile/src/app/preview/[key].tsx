@@ -3,9 +3,11 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { CARDIO, planLabel, type CardioPlan, type CardioWhen } from '@/domain/cardio';
 import { blockWeek, estimateMinutes, plannedSet, setsPerMuscle, targetFor, workingSets } from '@/domain/plan';
 import { PRIMARY, SESSIONS, type SessionKey } from '@/domain/program';
 import { showKg, type Unit } from '@/domain/units';
+import { plannedCardio } from '@/store/cardioPlan';
 import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { defaultPlan, loadPlan, savePlan, type SessionPlan } from '@/store/sessionPlan';
@@ -28,11 +30,17 @@ export default function Preview() {
   const [last, setLast] = useState<Record<number, Last>>({});
   const [photos, setPhotos] = useState<Record<number, string | null>>({});
   const [units, setUnits] = useState<Record<string, Unit>>({});
+  const [cardio, setCardio] = useState<Partial<Record<CardioWhen, CardioPlan>>>({});
 
   useEffect(() => {
     loadPlan(db, key).then(setPlan);
     loadUnits(db).then(setUnits);
-  }, [db, key]);
+    (async () =>
+      setCardio({
+        before: await plannedCardio(db, key, 'before', session.cardio?.before),
+        after: await plannedCardio(db, key, 'after', session.cardio?.after),
+      }))();
+  }, [db, key, session.cardio]);
 
   const nameOf = (i: number) => plan.names[i] ?? session.slots[i].exercise;
   const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
@@ -91,7 +99,7 @@ export default function Preview() {
       <Stack.Screen options={{ title: `${session.name} · week ${week}` }} />
       <ScrollView contentContainerStyle={styles.page}>
         <Text style={T.headline}>
-          {totalSets} sets · ~{estimateMinutes(session.slots, week)} min
+          {totalSets} sets · ~{estimateMinutes(session, week)} min
         </Text>
         <Text style={[T.label, { marginTop: 4 }]}>{muscles.map(([m, n]) => `${m} ${n}`).join(' · ')}</Text>
 
@@ -101,6 +109,7 @@ export default function Preview() {
         </View>
 
         <View style={{ gap: S.sm }}>
+          {cardio.before ? <CardioRow when="before" plan={cardio.before} /> : null}
           {plan.order.map((i, pos) => {
             const slot = session.slots[i];
             const t = targetFor(slot, week);
@@ -141,6 +150,7 @@ export default function Preview() {
               </View>
             );
           })}
+          {cardio.after ? <CardioRow when="after" plan={cardio.after} /> : null}
         </View>
       </ScrollView>
 
@@ -165,7 +175,25 @@ export default function Preview() {
   );
 }
 
+function CardioRow({ when, plan }: { when: CardioWhen; plan: CardioPlan }) {
+  return (
+    <View style={styles.row}>
+      <View style={styles.cardioIcon}>
+        <Icon name={(CARDIO[plan.kind] ?? CARDIO.other).icon as never} size={28} color={C.muted} />
+      </View>
+      <View style={{ flex: 1, paddingVertical: S.sm }}>
+        <Text style={T.bodyStrong}>{planLabel(plan)}</Text>
+        <Text style={T.caption}>
+          {when === 'before' ? 'Before lifting' : 'After lifting'}
+          {plan.note ? ` · ${plan.note}` : ''}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  cardioIcon: { width: 56, height: 56, borderRadius: R.sm, backgroundColor: C.surface3, alignItems: 'center', justifyContent: 'center' },
   page: { padding: S.lg, paddingBottom: 120 },
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: S.lg, marginBottom: S.md },
   row: {
