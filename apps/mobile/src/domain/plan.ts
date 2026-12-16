@@ -31,6 +31,47 @@ export function sessionForToday(now = new Date()): SessionKey | null {
   return WEEKDAY_SESSION[now.getDay()];
 }
 
+// ---------- the real week: sessions get moved, skipped (holidays) or done early ----------
+
+/** Week order, Monday first (0 = Sunday in JS dates). */
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+export type DoneWorkout = { session_key: string; started_at: string };
+export type WeekSlot = { day: number; key: SessionKey; doneOn: number | null }; // a scheduled session and the day it was actually done
+export type Suggestion = { key: SessionKey; kind: 'scheduled' | 'catchup' | 'ahead'; plannedDay: number } | null;
+
+const dayOf = (stamp: string) => {
+  const [y, m, d] = stamp.slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+};
+const pos = (day: number) => WEEK_ORDER.indexOf(day);
+
+/**
+ * Match this week's finished workouts (Monday → today) to the scheduled sessions, whatever day they
+ * happened, and pick what to do today: today's session if it's still open, else the earliest missed one
+ * (catch up), else the next one (train ahead, e.g. before a holiday). Null when the week is done.
+ */
+export function weekStatus(done: DoneWorkout[], now = new Date()) {
+  const slots: WeekSlot[] = WEEK_ORDER.filter((d) => WEEKDAY_SESSION[d]).map((d) => ({ day: d, key: WEEKDAY_SESSION[d] as SessionKey, doneOn: null }));
+  const extra: { key: SessionKey; day: number }[] = [];
+  for (const w of [...done].sort((a, b) => a.started_at.localeCompare(b.started_at))) {
+    const slot = slots.find((s) => s.key === w.session_key && s.doneOn === null);
+    if (slot) slot.doneOn = dayOf(w.started_at);
+    else extra.push({ key: w.session_key, day: dayOf(w.started_at) });
+  }
+  const today = now.getDay();
+  const trainedToday = done.some((w) => w.started_at.slice(0, 10) === todayIso(now));
+  const open = slots.filter((s) => s.doneOn === null);
+  let suggestion: Suggestion = null;
+  const mine = open.find((s) => s.day === today);
+  const missed = open.find((s) => pos(s.day) < pos(today));
+  const next = open.find((s) => pos(s.day) > pos(today));
+  if (mine) suggestion = { key: mine.key, kind: 'scheduled', plannedDay: mine.day };
+  else if (missed) suggestion = { key: missed.key, kind: 'catchup', plannedDay: missed.day };
+  else if (next) suggestion = { key: next.key, kind: 'ahead', plannedDay: next.day };
+  return { slots, extra, trainedToday, suggestion };
+}
+
 export type Target = { sets: number; reps: string; rir: string; lastSetFailure: boolean };
 
 export function targetFor(slot: Slot, week: number): Target {
