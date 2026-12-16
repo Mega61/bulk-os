@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { todayIso, type DoneWorkout } from '@/domain/plan';
+
 import type { SetRow } from './db';
 
 import { lastFromOtherApps, type LastSets } from './profile';
@@ -25,4 +27,14 @@ export async function lastPerformance(
     return { date: latest.started_at.slice(0, 10), sets };
   }
   return lastFromOtherApps(exercise);
+}
+
+/** Finished workouts since Monday (local stamps), for matching against the planned week. */
+export async function thisWeek(db: SQLiteDatabase, now = new Date()) {
+  const monday = new Date(now);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return db.getAllAsync<DoneWorkout>(
+    'SELECT session_key, started_at FROM workout WHERE finished_at IS NOT NULL AND started_at >= ? ORDER BY started_at',
+    todayIso(monday),
+  );
 }

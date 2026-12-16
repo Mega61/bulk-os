@@ -3,9 +3,10 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { blockWeek, estimateMinutes, sessionForToday, targetFor, weekRule } from '@/domain/plan';
-import { BLOCK, SESSIONS, WEEKDAY_SESSION, type SessionKey } from '@/domain/program';
+import { blockWeek, estimateMinutes, targetFor, weekRule, weekStatus, WEEK_ORDER, type DoneWorkout } from '@/domain/plan';
+import { BLOCK, SESSIONS, type SessionKey } from '@/domain/program';
 import { loadTargets, syncWorkouts, type Targets } from '@/store/api';
+import { thisWeek } from '@/store/history';
 import { useProfile } from '@/store/profile';
 import type { WorkoutRow } from '@/store/db';
 import { refreshSurfaces } from '@/surfaces/notify';
@@ -16,21 +17,14 @@ import { C, R, S, T } from '@/ui/theme';
 const hm = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}`;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function mondayOf(d: Date) {
-  const m = new Date(d);
-  m.setHours(0, 0, 0, 0);
-  m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
-  return m;
-}
 
 export default function Today() {
   const db = useSQLiteContext();
   const now = new Date();
   const week = blockWeek(now);
   const rule = weekRule(week);
-  const todayKey = sessionForToday(now);
   const [open, setOpen] = useState<(WorkoutRow & { sets: number }) | null>(null);
-  const [doneThisWeek, setDoneThisWeek] = useState<Set<string>>(new Set());
+  const [done, setDone] = useState<DoneWorkout[]>([]);
   const [targets, setTargets] = useState<Targets | null>(null);
   const [health, setHealth] = useState<HealthSummary | null>(null);
   const [hcOn, setHcOn] = useState<boolean | null>(null);
@@ -54,12 +48,7 @@ export default function Today() {
              FROM workout w WHERE finished_at IS NULL ORDER BY started_at DESC`,
           ),
         );
-        const monday = mondayOf(new Date());
-        const rows = await db.getAllAsync<{ session_key: string; started_at: string }>(
-          'SELECT session_key, started_at FROM workout WHERE finished_at IS NOT NULL AND started_at >= ?',
-          monday.toISOString().slice(0, 10),
-        );
-        setDoneThisWeek(new Set(rows.map((r) => `${new Date(r.started_at).getDay()}:${r.session_key}`)));
+        setDone(await thisWeek(db));
         setTargets((await loadTargets(db)).targets);
         syncWorkouts(db).catch(() => {});
         refreshHealth();
@@ -68,7 +57,15 @@ export default function Today() {
     }, [db, refreshHealth]),
   );
 
+  const ws = weekStatus(done, now);
+  const sug = ws.suggestion;
+  // Today's card: today's session, or a missed one to catch up. "Ahead" only shows as an option on a rest day.
+  const todayKey = sug && sug.kind !== 'ahead' && !ws.trainedToday ? sug.key : null;
   const session = todayKey ? SESSIONS[todayKey] : null;
+  const restCopy =
+    goal === 'lose'
+      ? `Recovery day. Walk${stepsTarget ? ` ${stepsTarget.toLocaleString('en-US')} steps` : ''}, hit your protein, sleep 7–9 h, weigh in tomorrow morning.`
+      : 'Recovery is when you grow. Hit your protein, sleep 7–9 h, weigh in tomorrow morning.';
   const totalSets = session ? session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0) : 0;
   const dateLabel = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
@@ -99,6 +96,7 @@ export default function Today() {
 
       {session && todayKey ? (
         <Card style={{ marginTop: S.lg }}>
+          {sug?.kind === 'catchup' ? <Text style={[T.label, { marginBottom: 4 }]}>Catch up · planned for {DAYS[sug.plannedDay]}</Text> : null}
           <View style={styles.rowBetween}>
             <Text style={T.display}>{session.name}</Text>
             <Text style={[T.label, { textAlign: 'right' }]}>
@@ -115,12 +113,18 @@ export default function Today() {
         </Card>
       ) : (
         <Card style={{ marginTop: S.lg }}>
-          <Text style={T.title}>Rest day</Text>
-          <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>
-            {goal === 'lose'
-              ? `Recovery day. Walk${stepsTarget ? ` ${stepsTarget.toLocaleString('en-US')} steps` : ''}, hit your protein, sleep 7–9 h, weigh in tomorrow morning.`
-              : 'Recovery is when you grow. Hit your protein, sleep 7–9 h, weigh in tomorrow morning.'}
-          </Text>
+          <Text style={T.title}>{ws.trainedToday ? 'Trained today ✓' : sug ? 'Rest day' : 'Week done ✓'}</Text>
+          <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>{restCopy}</Text>
+          {sug?.kind === 'ahead' && !ws.trainedToday ? (
+            // Gym closed later this week (holiday, trip)? Do the next one now.
+            <Button
+              label={`Train ahead: ${SESSIONS[sug.key]?.name ?? sug.key}`}
+              kind="tonal"
+              icon="calendar-arrow-left"
+              style={{ marginTop: S.md }}
+              onPress={() => router.push(`/preview/${sug.key}`)}
+            />
+          ) : null}
         </Card>
       )}
 
@@ -159,10 +163,14 @@ export default function Today() {
 
       <SectionHeader title="This week" />
       <View style={styles.weekRow}>
-        {[1, 2, 3, 4, 5, 6, 0].map((d) => {
-          const k = WEEKDAY_SESSION[d];
+        {WEEK_ORDER.map((d) => {
+          // What actually happened that day wins; otherwise what's planned (faded once it was done another day).
+          const did = [...ws.slots.filter((s) => s.doneOn === d).map((s) => s.key), ...ws.extra.filter((e) => e.day === d).map((e) => e.key)];
+          const planned = ws.slots.find((s) => s.day === d);
+          const moved = !did.length && planned?.doneOn != null;
+          const missed = !did.length && planned && planned.doneOn === null && WEEK_ORDER.indexOf(d) < WEEK_ORDER.indexOf(now.getDay());
+          const k = did[0] ?? planned?.key ?? null;
           const isToday = d === now.getDay();
-          const done = k ? doneThisWeek.has(`${d}:${k}`) : false;
           return (
             <Pressable
               key={d}
@@ -170,8 +178,18 @@ export default function Today() {
               onPress={() => k && router.push(`/preview/${k}`)}
               style={[styles.day, isToday && styles.dayToday]}>
               <Text style={[T.caption, isToday && { color: C.text }]}>{DAYS[d]}</Text>
-              <Text style={[T.label, { color: k ? C.text : C.faint, marginTop: 2 }]}>{k ? (SESSIONS[k]?.name ?? k) : 'Rest'}</Text>
-              <View style={[styles.dayMark, done && { backgroundColor: C.done }, !k && { opacity: 0 }]} />
+              <Text style={[T.label, { color: k && !moved ? C.text : C.faint, marginTop: 2 }]} numberOfLines={2}>
+                {did.length ? did.map((x) => SESSIONS[x]?.name ?? x).join(' + ') : k ? (SESSIONS[k]?.name ?? k) : 'Rest'}
+              </Text>
+              <View
+                style={[
+                  styles.dayMark,
+                  did.length > 0 && { backgroundColor: C.done },
+                  moved && { backgroundColor: C.done, opacity: 0.35 },
+                  missed && { backgroundColor: C.warn },
+                  !k && { opacity: 0 },
+                ]}
+              />
             </Pressable>
           );
         })}

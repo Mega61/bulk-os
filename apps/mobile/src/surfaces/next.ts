@@ -1,12 +1,12 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { blockWeek, estimateMinutes, plannedSet, sessionForToday, targetFor, weekRule, type Planned } from '@/domain/plan';
+import { blockWeek, estimateMinutes, plannedSet, targetFor, weekRule, weekStatus, type Planned } from '@/domain/plan';
 import { SESSIONS, type SessionKey } from '@/domain/program';
 import { getMeta } from '@/store/api';
 import { showKg, type Unit } from '@/domain/units';
 import type { SetRow, WorkoutRow } from '@/store/db';
 import { dayTotals, today } from '@/store/food';
-import { lastPerformance } from '@/store/history';
+import { lastPerformance, thisWeek } from '@/store/history';
 
 export type NextSet = {
   workoutId: string;
@@ -101,7 +101,10 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
       actionUrl: n.planned.weight !== null ? `${url}?logPlanned=${now.getTime()}` : url,
     };
   }
-  const key = sessionForToday(now);
+  const ws = weekStatus(await thisWeek(db, now), now);
+  // Today's session, or a missed one to catch up; "train ahead" stays an in-app option.
+  const sug = ws.suggestion && ws.suggestion.kind !== 'ahead' ? ws.suggestion : null;
+  const key = ws.trainedToday ? null : sug?.key ?? null;
   const week = blockWeek(now);
   const rule = weekRule(week);
   const targets = await getMeta(db, 'targets');
@@ -111,23 +114,22 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   const protein = t?.protein_g ? Math.min(1, eaten.protein_g / t.protein_g) : -1;
   const kicker = `WEEK ${week} · ${rule.label.toUpperCase()}`;
   const logFood = { action: '+  Log food', actionUrl: 'bulkos://food' };
-  if (!key) return { mode: 'rest', active: false, kicker, title: 'Rest day', line1: 'Eat, sleep, grow', line2: food, progress: protein, url: 'bulkos://', ...logFood };
-  const s = SESSIONS[key];
-  // Already trained today: show what you did, and point at food instead of "Start".
-  const done = await db.getFirstAsync<{ started_at: string; finished_at: string; sets: number }>(
-    `SELECT w.started_at, w.finished_at, (SELECT COUNT(*) FROM workout_set x WHERE x.workout_id = w.id) AS sets
-     FROM workout w WHERE w.session_key = ? AND w.finished_at IS NOT NULL AND substr(w.started_at, 1, 10) = ?
-     ORDER BY w.finished_at DESC`,
-    key,
-    today(),
-  );
+  // Already trained today (whichever session): show what you did, and point at food instead of "Start".
+  const done = ws.trainedToday
+    ? await db.getFirstAsync<{ session_key: string; started_at: string; finished_at: string; sets: number }>(
+        `SELECT w.session_key, w.started_at, w.finished_at, (SELECT COUNT(*) FROM workout_set x WHERE x.workout_id = w.id) AS sets
+         FROM workout w WHERE w.finished_at IS NOT NULL AND substr(w.started_at, 1, 10) = ?
+         ORDER BY w.finished_at DESC`,
+        today(),
+      )
+    : null;
   if (done) {
     const min = Math.max(1, Math.round((new Date(done.finished_at).getTime() - new Date(done.started_at).getTime()) / 60_000));
     return {
       mode: 'finished',
       active: false,
       kicker,
-      title: `${s.name} done ✓`,
+      title: `${SESSIONS[done.session_key]?.name ?? done.session_key} done ✓`,
       line1: `${done.sets} sets · ${min} min`,
       line2: food,
       progress: protein,
@@ -135,11 +137,13 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
       ...logFood,
     };
   }
+  if (!key) return { mode: 'rest', active: false, kicker, title: 'Rest day', line1: 'Eat, sleep, grow', line2: food, progress: protein, url: 'bulkos://', ...logFood };
+  const s = SESSIONS[key];
   return {
     mode: 'today',
     active: false,
     kicker,
-    title: `${s.name} today`,
+    title: sug?.kind === 'catchup' ? `Catch up: ${s.name}` : `${s.name} today`,
     line1: `${s.slots.length} exercises · ~${estimateMinutes(s, week)} min · RIR ${rule.compoundRir}`,
     line2: food,
     progress: protein,
