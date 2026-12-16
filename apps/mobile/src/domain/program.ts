@@ -1,4 +1,5 @@
-// Block 1: PPL (Mon–Wed) + Upper/Lower (Fri–Sat), arm priority.
+// The training block the phone runs. Each person's block comes from the server (GET /v1/me → program)
+// and is cached in SQLite; Juan's Block 1 below is the built-in fallback until his is uploaded.
 // Exercise names match the Liftoff export so "last time" lookups work.
 // TODO(#1): move to packages/shared once the workspace is set up.
 
@@ -13,20 +14,22 @@ export type Slot = {
   note?: string;
   supersetWith?: number; // index of the slot it alternates with
   alts?: string[]; // equivalent swaps (same movement pattern)
+  rirHold?: { rir: string; untilWeek: number }; // e.g. a recovering shoulder stays at RIR 3 for a while
 };
 
-export type SessionKey = 'push' | 'pull' | 'legs' | 'upper' | 'lower';
+export type SessionKey = string;
 
 export type Session = { key: SessionKey; name: string; slots: Slot[] };
 
-export const SESSIONS: Record<SessionKey, Session> = {
+// Block 1: PPL (Mon–Wed) + Upper/Lower (Fri–Sat), arm priority.
+const JUAN_SESSIONS: Record<SessionKey, Session> = {
   push: {
     key: 'push',
     name: 'Push',
     slots: [
       { exercise: 'Cable Overhead Tricep Extension', sets: 3, reps: [10, 12], kind: 'isolation', priority: true, note: 'Arms first', alts: ['Seated Dumbbell Tricep Extension', 'Lying Tricep Extension'] },
       { exercise: 'Dumbbell Bench Press', sets: 3, reps: [8, 10], kind: 'compound', note: 'Flat. Control the bottom (shoulder)', alts: ['Chest Press', 'Bench Press', 'Cable Chest Press'] },
-      { exercise: 'Seated Dumbbell Shoulder Press', sets: 2, reps: [8, 10], kind: 'compound', note: 'Shoulder: stay at RIR 3 through week 3', alts: ['Machine Shoulder Press', 'Arnold Press'] },
+      { exercise: 'Seated Dumbbell Shoulder Press', sets: 2, reps: [8, 10], kind: 'compound', note: 'Shoulder: stay at RIR 3 through week 3', alts: ['Machine Shoulder Press', 'Arnold Press'], rirHold: { rir: '3', untilWeek: 3 } },
       { exercise: 'High to Low Cable Fly', sets: 2, reps: [10, 12], kind: 'isolation', alts: ['Machine Chest Fly', 'Dumbbell Fly'] },
       { exercise: 'Standing Machine Lateral Raise', sets: 4, reps: [12, 15], kind: 'isolation', priority: true, alts: ['Cable Lateral Raise', 'Dumbbell Lateral Raise'] },
       { exercise: 'Tricep Rope Pushdown', sets: 2, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Tricep Pushdown', 'Single Arm Tricep Pushdown'] },
@@ -86,16 +89,7 @@ export const SESSIONS: Record<SessionKey, Session> = {
   },
 };
 
-// 0 = Sunday … 6 = Saturday
-export const WEEKDAY_SESSION: (SessionKey | null)[] = [null, 'push', 'pull', 'legs', null, 'upper', 'lower'];
-
-export const BLOCK = {
-  name: 'Block 1',
-  start: '2026-12-14', // Monday
-  weeks: 6,
-};
-
-type WeekRule = {
+export type WeekRule = {
   label: string;
   compoundRir: string;
   isolationRir: string;
@@ -104,7 +98,7 @@ type WeekRule = {
   note?: string;
 };
 
-export const WEEKS: WeekRule[] = [
+const JUAN_WEEKS: WeekRule[] = [
   { label: 'Intro week', compoundRir: '3', isolationRir: '2–3', lastSetFailure: false, deload: false, note: 'Find your working loads. Leave reps in the tank.' },
   { label: 'Build', compoundRir: '2', isolationRir: '1–2', lastSetFailure: false, deload: false },
   { label: 'Build', compoundRir: '2', isolationRir: '1', lastSetFailure: false, deload: false, note: '+1 set on ▲ exercises if recovered' },
@@ -114,7 +108,7 @@ export const WEEKS: WeekRule[] = [
 ];
 
 // Primary muscles per exercise (direct work only), for the preview's volume line.
-export const PRIMARY: Record<string, string[]> = {
+const BASE_PRIMARY: Record<string, string[]> = {
   'Cable Overhead Tricep Extension': ['triceps'],
   'Seated Dumbbell Tricep Extension': ['triceps'],
   'Lying Tricep Extension': ['triceps'],
@@ -182,3 +176,38 @@ export const PRIMARY: Record<string, string[]> = {
   "Captain's Chair Knee Raise": ['abs'],
   'Cable Crunch': ['abs'],
 };
+
+/** A training block as the server stores it (PUT /v1/me/program). */
+export type ProgramData = {
+  name: string;
+  start: string; // YYYY-MM-DD, a Monday
+  summary?: string; // one line for the Train tab
+  weeks: WeekRule[];
+  weekdays: (SessionKey | null)[]; // 0 = Sunday … 6 = Saturday
+  sessions: Record<SessionKey, { name: string; slots: Slot[] }>;
+  primary?: Record<string, string[]>;
+};
+
+export const JUAN_BLOCK1: ProgramData = {
+  name: 'Block 1',
+  start: '2026-12-14',
+  summary: 'PPL + Upper/Lower · arms priority',
+  weeks: JUAN_WEEKS,
+  weekdays: [null, 'push', 'pull', 'legs', null, 'upper', 'lower'],
+  sessions: JUAN_SESSIONS,
+};
+
+// The active block. `let` exports are live bindings: setProgram swaps them for every importer.
+export let SESSIONS: Record<SessionKey, Session> = JUAN_SESSIONS;
+export let WEEKDAY_SESSION: (SessionKey | null)[] = JUAN_BLOCK1.weekdays;
+export let BLOCK = { name: JUAN_BLOCK1.name, start: JUAN_BLOCK1.start, weeks: JUAN_WEEKS.length, summary: JUAN_BLOCK1.summary ?? '' };
+export let WEEKS: WeekRule[] = JUAN_WEEKS;
+export let PRIMARY: Record<string, string[]> = BASE_PRIMARY;
+
+export function setProgram(p: ProgramData) {
+  SESSIONS = Object.fromEntries(Object.entries(p.sessions).map(([key, s]) => [key, { key, ...s }]));
+  WEEKDAY_SESSION = p.weekdays;
+  BLOCK = { name: p.name, start: p.start, weeks: p.weeks.length, summary: p.summary ?? '' };
+  WEEKS = p.weeks;
+  PRIMARY = { ...BASE_PRIMARY, ...p.primary };
+}

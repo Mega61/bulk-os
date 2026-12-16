@@ -3,7 +3,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { GENERIC, totals, type FoodDef, type Item, type SlotKey, type TrainingDay } from '@/domain/food';
 
-import { API_TOKEN, API_URL, getMeta, setMeta } from './api';
+import { API_URL, getMeta, setMeta } from './api';
+import { apiToken } from './profile';
 import { newId } from './db';
 
 export type Meal = { id: string; eaten_at: string; slot: SlotKey; note: string | null; source: string; photo_uri: string | null; items: Item[] };
@@ -115,7 +116,7 @@ export async function syncFood(db: SQLiteDatabase) {
   const deleted: string[] = JSON.parse((await getMeta(db, 'meal_deleted')) ?? '[]');
   const res = await fetch(`${API_URL}/v1/sync/food`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_TOKEN}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken()}` },
     body: JSON.stringify({ foods, meals, items, deleted_meals: deleted }),
     signal: AbortSignal.timeout(15000),
   });
@@ -142,7 +143,7 @@ export async function analyzePhoto(uri: string, kind: 'meal' | 'label', hint = '
   try {
     res = await fetch(`${API_URL}/v1/food/analyze`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${API_TOKEN}` },
+      headers: { Authorization: `Bearer ${apiToken()}` },
       body: form,
       signal: AbortSignal.timeout(60000),
     });

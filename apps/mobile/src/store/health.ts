@@ -9,7 +9,8 @@ import {
   type Permission,
 } from 'react-native-health-connect';
 
-import { API_TOKEN, API_URL, getMeta, setMeta } from './api';
+import { API_URL, getMeta, setMeta } from './api';
+import { apiToken } from './profile';
 
 // Samsung Health writes sleep, steps and heart rate into Health Connect (Samsung Health → Settings →
 // Health Connect). It does NOT share resting HR or HRV; we ask anyway in case another source does.
@@ -148,7 +149,7 @@ export async function syncHealth(db: SQLiteDatabase): Promise<HealthSummary | nu
   if (API_URL && (withData.length || sleep.length)) {
     const res = await fetch(`${API_URL}/v1/sync/health`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_TOKEN}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken()}` },
       body: JSON.stringify({ days: withData, sleep }),
       signal: AbortSignal.timeout(30000),
     });

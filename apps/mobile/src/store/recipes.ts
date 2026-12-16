@@ -2,7 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { FoodDef, Item, Per100 } from '@/domain/food';
 
-import { API_TOKEN, API_URL, getMeta, setMeta } from './api';
+import { API_URL, getMeta, setMeta } from './api';
+import { apiToken } from './profile';
 import { catalog, saveFood } from './food';
 
 // Recipes and ingredient nutrition live in Tandoor behind the API; the phone never talks to Tandoor.
@@ -35,7 +36,7 @@ async function call<T>(path: string, init: RequestInit = {}, timeout = 20000): P
   try {
     res = await fetch(`${API_URL}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_TOKEN}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken()}` },
       signal: AbortSignal.timeout(timeout),
     });
   } catch {

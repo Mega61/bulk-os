@@ -2,10 +2,14 @@ import { File as FsFile } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { syncFood } from './food';
+import { getMeta, setMeta } from './meta';
+import { apiToken } from './profile';
+
+export { getMeta, setMeta };
 
 // Baked in at build time from apps/mobile/.env.local (gitignored). Reached over Tailscale.
+// The token belongs to whoever uses this phone (store/profile).
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? '';
-export const API_TOKEN = process.env.EXPO_PUBLIC_API_TOKEN ?? '';
 export const OPENSCALE_WEBHOOK = `${API_URL}/v1/webhooks/openscale`;
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -16,7 +20,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const res = await fetch(`${API_URL}${path}`, {
       ...init,
       signal: ctrl.signal,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_TOKEN}`, ...(init.headers ?? {}) },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken()}`, ...(init.headers ?? {}) },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return (await res.json()) as T;
@@ -25,12 +29,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 }
 
-export async function getMeta(db: SQLiteDatabase, key: string) {
-  return (await db.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', key))?.value ?? null;
-}
-export async function setMeta(db: SQLiteDatabase, key: string, value: string) {
-  await db.runAsync('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
-}
 
 /** Push every workout + set to the server. The phone is the source of truth. */
 export async function syncWorkouts(db: SQLiteDatabase) {
@@ -73,7 +71,7 @@ export async function syncPhotos(db: SQLiteDatabase) {
     try {
       const res = await fetch(`${API_URL}/v1/photos`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${API_TOKEN}` },
+        headers: { Authorization: `Bearer ${apiToken()}` },
         body: form,
         signal: ctrl.signal,
       });
@@ -96,6 +94,8 @@ export type Targets = {
   trend_weight_kg: number | null;
   weekly_rate_kg: number | null;
   status: string;
+  goal?: 'gain' | 'lose' | 'maintain';
+  steps_target?: number | null;
 };
 
 /** Fetch today's targets; fall back to the last cached copy when offline. */

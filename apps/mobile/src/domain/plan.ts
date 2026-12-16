@@ -36,8 +36,7 @@ export function targetFor(slot: Slot, week: number): Target {
   const rule = weekRule(week);
   const sets = rule.deload ? Math.max(1, Math.ceil(slot.sets / 2)) : slot.sets;
   let rir = slot.kind === 'compound' ? rule.compoundRir : rule.isolationRir;
-  // Shoulder press stays at RIR 3 through week 3.
-  if (slot.exercise === 'Seated Dumbbell Shoulder Press' && week <= 3) rir = '3';
+  if (slot.rirHold && week <= slot.rirHold.untilWeek) rir = slot.rirHold.rir;
   return {
     sets,
     reps: `${slot.reps[0]}–${slot.reps[1]}`,
