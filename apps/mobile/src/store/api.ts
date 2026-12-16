@@ -35,10 +35,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export async function syncWorkouts(db: SQLiteDatabase) {
   const workouts = await db.getAllAsync('SELECT id, session_key, block_week, started_at, finished_at, notes FROM workout');
   const sets = await db.getAllAsync(
-    'SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in FROM workout_set',
+    'SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine FROM workout_set',
   );
   const cardio = await db.getAllAsync(
-    'SELECT id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at FROM cardio',
+    'SELECT id, workout_id, kind, minutes, speed, incline, level, distance_km, steps, notes, created_at FROM cardio',
   );
   const deletedCardio: string[] = JSON.parse((await getMeta(db, 'cardio_deleted')) ?? '[]');
   const deletedWorkouts: string[] = JSON.parse((await getMeta(db, 'workout_deleted')) ?? '[]');
@@ -55,8 +55,8 @@ export async function syncWorkouts(db: SQLiteDatabase) {
   return { ...r, pulled, photos, meals: food?.meals ?? null };
 }
 
-type PulledSet = { workout_id: string; slot_index: number; exercise: string; set_index: number; weight_kg: number; reps: number; rir: number | null; created_at: string; unit: string; weight_in: number | null };
-type PulledCardio = { client_id: string; workout_id: string; kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null; notes: string | null; created_at: string };
+type PulledSet = { workout_id: string; slot_index: number; exercise: string; set_index: number; weight_kg: number; reps: number; rir: number | null; created_at: string; unit: string; weight_in: number | null; machine?: string };
+type PulledCardio = { client_id: string; workout_id: string; kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null; steps?: number | null; notes: string | null; created_at: string };
 
 /**
  * Workouts the server has and this phone doesn't: sessions imported from other apps, or everything
@@ -75,9 +75,9 @@ export async function pullWorkouts(db: SQLiteDatabase) {
       );
       for (const x of r.sets.filter((x) => x.workout_id === w.id)) {
         await db.runAsync(
-          `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          x.workout_id, x.slot_index, x.exercise, x.set_index, x.weight_kg, x.reps, x.rir, x.created_at, x.unit, x.weight_in,
+          `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          x.workout_id, x.slot_index, x.exercise, x.set_index, x.weight_kg, x.reps, x.rir, x.created_at, x.unit, x.weight_in, x.machine ?? '',
         );
       }
       // Keep the server's cardio row id so the next push updates it instead of adding a copy.
@@ -85,9 +85,9 @@ export async function pullWorkouts(db: SQLiteDatabase) {
         const id = Number(c.client_id.slice(0, c.client_id.indexOf(':')));
         if (!Number.isInteger(id) || (await db.getFirstAsync('SELECT 1 FROM cardio WHERE id = ?', id))) continue;
         await db.runAsync(
-          `INSERT INTO cardio (id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          id, c.workout_id, c.kind, c.minutes, c.speed, c.incline, c.level, c.distance_km, c.notes, c.created_at,
+          `INSERT INTO cardio (id, workout_id, kind, minutes, speed, incline, level, distance_km, steps, notes, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, c.workout_id, c.kind, c.minutes, c.speed, c.incline, c.level, c.distance_km, c.steps ?? null, c.notes, c.created_at,
         );
       }
     }

@@ -99,13 +99,15 @@ export function CardioSheet({
     const get = (f: CardioField) => (fields.includes(f) ? num(f) : null);
     if (editing) {
       await db.runAsync(
-        'UPDATE cardio SET kind = ?, minutes = ?, speed = ?, incline = ?, level = ?, distance_km = ?, notes = ? WHERE id = ?',
+        'UPDATE cardio SET kind = ?, minutes = ?, speed = ?, incline = ?, level = ?, distance_km = ?, steps = ?, notes = ? WHERE id = ?',
         kind,
         minutes,
         get('speed'),
         get('incline'),
-        get('level'),
+        // An old entry's level stays unless the machine changed.
+        kind === editing.kind ? editing.level : null,
         get('distance_km'),
+        get('steps'),
         when ? whenNote(when) : editing.notes,
         editing.id,
       );
@@ -115,8 +117,8 @@ export function CardioSheet({
       return;
     }
     await db.runAsync(
-      `INSERT INTO cardio (workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO cardio (workout_id, kind, minutes, speed, incline, level, distance_km, steps, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       workoutId,
       kind,
       minutes,
@@ -124,6 +126,7 @@ export function CardioSheet({
       get('incline'),
       get('level'),
       get('distance_km'),
+      get('steps'),
       when ? whenNote(when) : null,
       localStamp(),
     );

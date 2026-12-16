@@ -95,6 +95,8 @@ const CardioPlan = z.object({
   speed: z.number().optional(),
   incline: z.number().optional(),
   level: z.number().optional(),
+  steps: z.number().optional(),
+  distance_km: z.number().optional(),
   note: z.string().optional(),
 });
 const SessionCardio = z.object({ before: CardioPlan.optional(), after: CardioPlan.optional() });

@@ -1,12 +1,13 @@
 // Cardio as the gym's machines describe it. Fields per machine; values are what the console shows.
+// Log the outcome (steps, km), not the level: the level changes during a session, the total doesn't.
 export type CardioKind = 'stairmaster' | 'treadmill' | 'bike' | 'elliptical' | 'other';
-export type CardioField = 'minutes' | 'speed' | 'incline' | 'level' | 'distance_km';
+export type CardioField = 'minutes' | 'speed' | 'incline' | 'level' | 'distance_km' | 'steps';
 
 export const CARDIO: Record<CardioKind, { name: string; icon: string; fields: CardioField[] }> = {
-  stairmaster: { name: 'Stairmaster', icon: 'stairs', fields: ['minutes', 'level'] },
-  treadmill: { name: 'Treadmill', icon: 'run', fields: ['minutes', 'speed', 'incline'] },
-  bike: { name: 'Bike', icon: 'bike', fields: ['minutes', 'level', 'distance_km'] },
-  elliptical: { name: 'Elliptical', icon: 'run-fast', fields: ['minutes', 'level'] },
+  stairmaster: { name: 'Stairmaster', icon: 'stairs', fields: ['minutes', 'steps'] },
+  treadmill: { name: 'Treadmill', icon: 'run', fields: ['minutes', 'distance_km', 'speed', 'incline'] },
+  bike: { name: 'Bike', icon: 'bike', fields: ['minutes', 'distance_km'] },
+  elliptical: { name: 'Elliptical', icon: 'run-fast', fields: ['minutes', 'distance_km'] },
   other: { name: 'Other', icon: 'heart-pulse', fields: ['minutes'] },
 };
 
@@ -15,7 +16,8 @@ export const FIELD: Record<CardioField, { label: string; unit: string; step: num
   speed: { label: 'Speed', unit: 'km/h', step: 0.5, def: 6, keyboard: 'decimal-pad' },
   incline: { label: 'Incline', unit: '%', step: 1, def: 8, keyboard: 'decimal-pad' },
   level: { label: 'Level', unit: 'lvl', step: 1, def: 8, keyboard: 'number-pad' },
-  distance_km: { label: 'Distance', unit: 'km', step: 0.5, def: 5, keyboard: 'decimal-pad' },
+  distance_km: { label: 'Distance', unit: 'km', step: 0.1, def: 1, keyboard: 'decimal-pad' },
+  steps: { label: 'Steps', unit: 'steps', step: 50, def: 500, keyboard: 'number-pad' },
 };
 
 // Before or after the lifting, stored in cardio.notes so it syncs without a server migration.
@@ -31,12 +33,13 @@ export type SessionCardio = Partial<Record<CardioWhen, CardioPlan>>;
 export const planLabel = (p: CardioPlan) =>
   cardioLabel({ kind: p.kind, minutes: p.minutes, speed: p.speed ?? null, incline: p.incline ?? null, level: p.level ?? null, distance_km: null });
 
-export function cardioLabel(c: { kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null }) {
+export function cardioLabel(c: { kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null; steps?: number | null }) {
   const k = CARDIO[c.kind as CardioKind] ?? CARDIO.other;
   const parts = [`${c.minutes} min`];
   if (c.speed !== null) parts.push(`${c.speed} km/h`);
   if (c.incline !== null) parts.push(`${c.incline}% incline`);
   if (c.level !== null) parts.push(`level ${c.level}`);
   if (c.distance_km !== null) parts.push(`${c.distance_km} km`);
+  if (c.steps != null) parts.push(`${c.steps.toLocaleString('en-US')} steps`);
   return `${k.name} · ${parts.join(' · ')}`;
 }
