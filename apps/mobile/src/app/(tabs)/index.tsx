@@ -50,7 +50,10 @@ export default function Today() {
         );
         setDone(await thisWeek(db));
         setTargets((await loadTargets(db)).targets);
-        syncWorkouts(db).catch(() => {});
+        // A pull can bring in sessions logged elsewhere (another app, a reinstall): recount the week.
+        syncWorkouts(db)
+          .then(async (r) => r.pulled && setDone(await thisWeek(db)))
+          .catch(() => {});
         refreshHealth();
         refreshSurfaces(db).catch(() => {});
       })();

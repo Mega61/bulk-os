@@ -133,6 +133,32 @@ app.post('/v1/sync/workouts', async (c) => {
   return c.json({ ok: true, workouts: body.workouts.length, sets: body.sets.length, cardio: body.cardio.length });
 });
 
+// Workouts the phone doesn't have (imported from other apps, or after a reinstall). Stamps are local wall-clock.
+app.get('/v1/workouts', async (c) => {
+  const days = Math.min(Number(c.req.query('days') ?? 120) || 120, 3650);
+  const stamp = (col: string) => `to_char(${col}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
+  const person = me(c);
+  const { rows: workouts } = await pool.query(
+    `SELECT id, session_key, block_week, ${stamp('started_at')} AS started_at, ${stamp('finished_at')} AS finished_at, notes
+     FROM workout WHERE person = $1 AND started_at > now() - make_interval(days => $2) ORDER BY started_at`,
+    [person, days],
+  );
+  const ids = workouts.map((w) => w.id);
+  const [sets, cardio] = await Promise.all([
+    pool.query(
+      `SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, ${stamp('created_at')} AS created_at, unit, weight_in
+       FROM workout_set WHERE workout_id = ANY($1) ORDER BY workout_id, slot_index, set_index`,
+      [ids],
+    ),
+    pool.query(
+      `SELECT client_id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, ${stamp('created_at')} AS created_at
+       FROM cardio WHERE person = $1 AND workout_id = ANY($2)`,
+      [person, ids],
+    ),
+  ]);
+  return c.json({ workouts, sets: sets.rows, cardio: cardio.rows });
+});
+
 // ---------- food (phone → server, photo → Gemini) ----------
 personRoutes(app);
 foodRoutes(app);

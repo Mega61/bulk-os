@@ -1,6 +1,7 @@
 import { File as FsFile } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import type { WorkoutRow } from './db';
 import { syncFood } from './food';
 import { getMeta, setMeta } from './meta';
 import { apiToken } from './profile';
@@ -48,9 +49,50 @@ export async function syncWorkouts(db: SQLiteDatabase) {
   await setMeta(db, 'cardio_deleted', '[]');
   await setMeta(db, 'workout_deleted', '[]');
   await setMeta(db, 'last_sync', new Date().toISOString());
+  const pulled = await pullWorkouts(db).catch(() => 0);
   const photos = await syncPhotos(db).catch((e: Error) => `failed (${e.message})`);
   const food = await syncFood(db).catch(() => null);
-  return { ...r, photos, meals: food?.meals ?? null };
+  return { ...r, pulled, photos, meals: food?.meals ?? null };
+}
+
+type PulledSet = { workout_id: string; slot_index: number; exercise: string; set_index: number; weight_kg: number; reps: number; rir: number | null; created_at: string; unit: string; weight_in: number | null };
+type PulledCardio = { client_id: string; workout_id: string; kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null; notes: string | null; created_at: string };
+
+/**
+ * Workouts the server has and this phone doesn't: sessions imported from other apps, or everything
+ * after a reinstall. Runs after the push, so workouts deleted here are already gone from the server.
+ */
+export async function pullWorkouts(db: SQLiteDatabase) {
+  const r = await request<{ workouts: WorkoutRow[]; sets: PulledSet[]; cardio: PulledCardio[] }>('/v1/workouts?days=120');
+  const have = new Set((await db.getAllAsync<{ id: string }>('SELECT id FROM workout')).map((w) => w.id));
+  const fresh = r.workouts.filter((w) => !have.has(w.id));
+  if (!fresh.length) return 0;
+  await db.withTransactionAsync(async () => {
+    for (const w of fresh) {
+      await db.runAsync(
+        'INSERT INTO workout (id, session_key, block_week, started_at, finished_at, notes) VALUES (?, ?, ?, ?, ?, ?)',
+        w.id, w.session_key, w.block_week, w.started_at, w.finished_at, w.notes,
+      );
+      for (const x of r.sets.filter((x) => x.workout_id === w.id)) {
+        await db.runAsync(
+          `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          x.workout_id, x.slot_index, x.exercise, x.set_index, x.weight_kg, x.reps, x.rir, x.created_at, x.unit, x.weight_in,
+        );
+      }
+      // Keep the server's cardio row id so the next push updates it instead of adding a copy.
+      for (const c of r.cardio.filter((c) => c.workout_id === w.id)) {
+        const id = Number(c.client_id.slice(0, c.client_id.indexOf(':')));
+        if (!Number.isInteger(id) || (await db.getFirstAsync('SELECT 1 FROM cardio WHERE id = ?', id))) continue;
+        await db.runAsync(
+          `INSERT INTO cardio (id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, c.workout_id, c.kind, c.minutes, c.speed, c.incline, c.level, c.distance_km, c.notes, c.created_at,
+        );
+      }
+    }
+  });
+  return fresh.length;
 }
 
 /** Upload machine photos the server doesn't have yet. Returns how many went up. */
