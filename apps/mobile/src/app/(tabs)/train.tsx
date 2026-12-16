@@ -72,7 +72,7 @@ export default function Train() {
                 <View style={{ flex: 1 }}>
                   <Text style={T.title}>{s.name}</Text>
                   <Text style={[T.caption, { marginTop: 2 }]}>
-                    {DAY[d]} · {s.slots.length} exercises · {sets} sets · ~{estimateMinutes(s.slots, week)} min
+                    {DAY[d]} · {s.slots.length} exercises · {sets} sets · ~{estimateMinutes(s, week)} min
                   </Text>
                 </View>
                 <Icon name="chevron-right" color={C.muted} />

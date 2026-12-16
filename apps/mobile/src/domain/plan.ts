@@ -1,3 +1,4 @@
+import type { SessionCardio } from './cardio';
 import { BLOCK, SESSIONS, WEEKDAY_SESSION, WEEKS, type SessionKey, type Slot } from './program';
 
 const DAY = 86_400_000;
@@ -121,9 +122,10 @@ export function plannedSet(
 
 // ---------- session-level estimates (preview) ----------
 
-/** Rough minutes: 45 s per working set + its rest, 1 min per exercise change, 5 min warm-up. */
-export function estimateMinutes(slots: Slot[], week: number) {
-  let s = 300;
+/** Rough minutes: 45 s per working set + its rest, 1 min per exercise change, plus the planned cardio (or a 5 min warm-up). */
+export function estimateMinutes({ slots, cardio }: { slots: Slot[]; cardio?: SessionCardio }, week: number) {
+  const planned = (cardio?.before?.minutes ?? 0) + (cardio?.after?.minutes ?? 0);
+  let s = planned ? planned * 60 + 120 : 300;
   for (const slot of slots) {
     const t = targetFor(slot, week);
     s += t.sets * (45 + restFor(slot)) + 60;

@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { blockWeek, plannedSet, restFor, targetFor, workingSets } from '@/domain/plan';
-import { cardioLabel, whenOf } from '@/domain/cardio';
+import { CARDIO, cardioLabel, planLabel, whenOf, type CardioKind, type CardioPlan, type CardioWhen } from '@/domain/cardio';
 import { SESSIONS, type SessionKey, type Slot } from '@/domain/program';
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
 import { getMeta, setMeta, syncWorkouts } from '@/store/api';
+import { plannedCardio } from '@/store/cardioPlan';
 import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
@@ -18,7 +19,6 @@ import { clearPlan, defaultPlan, loadPlan, savePlan } from '@/store/sessionPlan'
 import { loadUnits, saveUnit } from '@/store/units';
 import { nextSet, plannedLabel } from '@/surfaces/next';
 import { cancelRestEnd, refreshSurfaces, scheduleRestEnd } from '@/surfaces/notify';
-import { CARDIO, type CardioKind } from '@/domain/cardio';
 import { ExerciseThumb } from '@/ui/Demo';
 import { ExerciseSheet } from '@/ui/ExerciseSheet';
 import { Button, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm } from '@/ui/kit';
@@ -53,6 +53,8 @@ export default function SessionScreen() {
   const [restOn, setRestOn] = useState(true);
   const [cardioEdit, setCardioEdit] = useState<CardioRow | null>(null);
   const [reordering, setReordering] = useState(false);
+  const [cardioPlan, setCardioPlan] = useState<Partial<Record<CardioWhen, CardioPlan>>>({});
+  const [planWhen, setPlanWhen] = useState<CardioWhen | null>(null);
   const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
 
   const doneFor = (i: number, list = sets) => list.filter((s) => s.slot_index === i).length;
@@ -79,12 +81,16 @@ export default function SessionScreen() {
         setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', open.id));
       }
       setNames(session.slots.map((s, i) => rows.find((r) => r.slot_index === i)?.exercise ?? plan.names[i] ?? s.exercise));
+      setCardioPlan({
+        before: await plannedCardio(db, key, 'before', session.cardio?.before),
+        after: await plannedCardio(db, key, 'after', session.cardio?.after),
+      });
       setRestOn((await getMeta(db, 'rest_on')) !== '0');
       const until = Number((await db.getFirstAsync<{ value: string }>("SELECT value FROM meta WHERE key = 'rest_until'"))?.value ?? 0);
       if (open && until > Date.now()) setRest({ until, total: Math.round((until - Date.now()) / 1000) });
       setLoaded(true);
     })();
-  }, [db, key, session.slots]);
+  }, [db, key, session.slots, session.cardio]);
 
   const ensureWorkout = async () => {
     if (workoutId) return workoutId;
@@ -248,7 +254,17 @@ export default function SessionScreen() {
     await ensureWorkout();
     setCardioOpen(true);
   };
+  const loadCardioPlan = async () =>
+    setCardioPlan({
+      before: await plannedCardio(db, key, 'before', session.cardio?.before),
+      after: await plannedCardio(db, key, 'after', session.cardio?.after),
+    });
+  const openPlanned = async (w: CardioWhen) => {
+    await ensureWorkout();
+    setPlanWhen(w);
+  };
   const reloadCardio = async () => {
+    loadCardioPlan();
     const id = workoutId ?? (await db.getFirstAsync<{ id: string }>('SELECT id FROM workout WHERE session_key = ? AND finished_at IS NULL', key))?.id;
     if (id) setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', id));
   };
@@ -284,6 +300,10 @@ export default function SessionScreen() {
   };
 
   const allDone = autoActive === null;
+  // The planned blocks are matched to the first cardio logged before/after; anything else is extra.
+  const doneBefore = cardioPlan.before ? cardio.find((c) => whenOf(c.notes) === 'before') : undefined;
+  const doneAfter = cardioPlan.after ? cardio.find((c) => whenOf(c.notes) === 'after') : undefined;
+  const extraCardio = cardio.filter((c) => c !== doneBefore && c !== doneAfter);
 
   return (
     <View style={{ flex: 1 }}>
@@ -310,6 +330,16 @@ export default function SessionScreen() {
       </View>
 
       <ScrollView ref={scrollRef} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        {cardioPlan.before && !reordering ? (
+          <CardioBlock
+            when="before"
+            plan={cardioPlan.before}
+            done={doneBefore}
+            now={!doneBefore && sets.length === 0}
+            onLog={() => openPlanned('before')}
+            onEdit={() => doneBefore && setCardioEdit(doneBefore)}
+          />
+        ) : null}
         {reordering
           ? order.map((i, pos) => (
               <View key={i} style={styles.reRow}>
@@ -369,11 +399,22 @@ export default function SessionScreen() {
           );
         })}
 
+        {cardioPlan.after && !reordering ? (
+          <CardioBlock
+            when="after"
+            plan={cardioPlan.after}
+            done={doneAfter}
+            now={!doneAfter && allDone}
+            onLog={() => openPlanned('after')}
+            onEdit={() => doneAfter && setCardioEdit(doneAfter)}
+          />
+        ) : null}
+
         <View style={styles.cardioHead}>
-          <Text style={T.title}>Cardio</Text>
+          <Text style={T.title}>{cardioPlan.before || cardioPlan.after ? 'Extra cardio' : 'Cardio'}</Text>
           <Button kind="tonal" icon="plus" label="Add cardio" onPress={openCardio} />
         </View>
-        {cardio.map((c) => (
+        {extraCardio.map((c) => (
           <Pressable key={c.id} style={styles.cardioRow} onPress={() => setCardioEdit(c)} accessibilityHint="Edit">
             <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
             <Text style={[T.body, { flex: 1 }]}>{cardioLabel(c)}</Text>
@@ -398,11 +439,55 @@ export default function SessionScreen() {
         onClose={() => setCardioOpen(false)}
         onSaved={reloadCardio}
       />
+      <CardioSheet
+        visible={!!planWhen}
+        workoutId={workoutId}
+        defaultWhen={planWhen ?? undefined}
+        plan={planWhen ? cardioPlan[planWhen] : undefined}
+        sessionKey={key}
+        onClose={() => setPlanWhen(null)}
+        onSaved={reloadCardio}
+      />
       <CardioSheet visible={!!cardioEdit} workoutId={workoutId} editing={cardioEdit} onClose={() => setCardioEdit(null)} onSaved={reloadCardio} />
       {editing ? (
         <SetEditSheet key={editing.id} set={editing} onSave={(e) => saveEdit(editing, e)} onDelete={() => deleteEdited(editing)} onClose={() => setEditing(null)} />
       ) : null}
     </View>
+  );
+}
+
+/** The program's cardio before or after the lifting: what to do, then what was done. */
+function CardioBlock({
+  when,
+  plan,
+  done,
+  now,
+  onLog,
+  onEdit,
+}: {
+  when: CardioWhen;
+  plan: CardioPlan;
+  done?: CardioRow;
+  now: boolean;
+  onLog: () => void;
+  onEdit: () => void;
+}) {
+  const icon = (CARDIO[(done?.kind ?? plan.kind) as CardioKind] ?? CARDIO.other).icon as never;
+  return (
+    <Pressable
+      onPress={done ? onEdit : onLog}
+      style={[styles.cardioPlan, now && { borderColor: C.accent }, when === 'after' && { marginTop: S.md }]}
+      accessibilityHint={done ? 'Edit' : 'Log it'}>
+      <Icon name={icon} size={26} color={done ? C.done : now ? C.accent : C.muted} />
+      <View style={{ flex: 1 }}>
+        <Text style={T.label}>
+          {when === 'before' ? 'Before lifting' : 'After lifting'}
+          {plan.note ? ` · ${plan.note}` : ''}
+        </Text>
+        <Text style={T.bodyStrong}>{done ? cardioLabel(done) : planLabel(plan)}</Text>
+      </View>
+      {done ? <Icon name="check-circle" size={26} color={C.done} /> : <Button label="Log" kind={now ? 'filled' : 'tonal'} onPress={onLog} />}
+    </Pressable>
   );
 }
 
@@ -699,6 +784,18 @@ const styles = StyleSheet.create({
   loggedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
   loggedChip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
   entry: { flexDirection: 'row', gap: S.md, marginTop: S.sm },
+  cardioPlan: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: S.md,
+    minHeight: 72,
+    paddingHorizontal: S.md,
+    marginBottom: S.md,
+    borderRadius: R.md,
+    borderWidth: 1,
+    borderColor: C.lineSoft,
+    backgroundColor: C.surface,
+  },
   cardioHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: S.xl },
   cardioRow: { flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 44, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: C.surface },
   restPill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: S.md, borderRadius: R.pill, backgroundColor: C.surface3 },

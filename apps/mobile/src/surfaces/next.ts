@@ -140,7 +140,7 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
     active: false,
     kicker,
     title: `${s.name} today`,
-    line1: `${s.slots.length} exercises · ~${estimateMinutes(s.slots, week)} min · RIR ${rule.compoundRir}`,
+    line1: `${s.slots.length} exercises · ~${estimateMinutes(s, week)} min · RIR ${rule.compoundRir}`,
     line2: food,
     progress: protein,
     url: `bulkos://preview/${key}`,

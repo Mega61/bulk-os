@@ -3,9 +3,10 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { CARDIO, FIELD, whenNote, whenOf, type CardioField, type CardioKind, type CardioWhen } from '@/domain/cardio';
+import { CARDIO, FIELD, whenNote, whenOf, type CardioField, type CardioKind, type CardioPlan, type CardioWhen } from '@/domain/cardio';
 import type { CardioRow } from '@/store/db';
 import { getMeta, setMeta } from '@/store/api';
+import { rememberCardio } from '@/store/cardioPlan';
 
 import { Button, Chip, Stepper, type IconName } from './kit';
 import { C, S, T } from './theme';
@@ -23,9 +24,14 @@ export function CardioSheet({
   workoutId,
   defaultWhen,
   editing,
+  plan,
+  sessionKey,
   onClose,
   onSaved,
 }: {
+  /** The program's block for this slot: prefills machine and minutes; switching machines is remembered per session. */
+  plan?: CardioPlan;
+  sessionKey?: string;
   /** Fix an already logged block instead of adding one. */
   editing?: CardioRow | null;
   visible: boolean;
@@ -53,18 +59,28 @@ export function CardioSheet({
         setVals(v);
         return;
       }
+      if (plan) {
+        const v: Values = { minutes: String(plan.minutes) };
+        for (const f of ['speed', 'incline', 'level'] as const) if (plan[f] != null) v[f] = String(plan[f]);
+        setWhen(defaultWhen);
+        setKind(plan.kind);
+        setVals(v);
+        return;
+      }
       const k = ((await getMeta(db, 'cardio:kind')) as CardioKind) || 'stairmaster';
       setWhen(defaultWhen);
       setKind(k);
       const raw = await getMeta(db, `cardio:last:${k}`);
       setVals(raw ? JSON.parse(raw) : {});
     })();
-  }, [db, visible, defaultWhen, editing]);
+  }, [db, visible, defaultWhen, editing, plan]);
 
   const pick = async (k: CardioKind) => {
     setKind(k);
     const raw = await getMeta(db, `cardio:last:${k}`);
-    setVals(raw ? JSON.parse(raw) : {});
+    const last: Values = raw ? JSON.parse(raw) : {};
+    // A planned block keeps its minutes whatever machine is free.
+    setVals(plan ? { ...last, minutes: vals.minutes ?? String(plan.minutes) } : last);
   };
 
   const value = (f: CardioField) => vals[f] ?? String(FIELD[f].def);
@@ -111,6 +127,14 @@ export function CardioSheet({
       when ? whenNote(when) : null,
       localStamp(),
     );
+    if (plan && sessionKey && when) {
+      const p: CardioPlan = { kind, minutes };
+      for (const f of ['speed', 'incline', 'level'] as const) {
+        const n = get(f);
+        if (n !== null) p[f] = n;
+      }
+      await rememberCardio(db, sessionKey, when, p);
+    }
     await setMeta(db, 'cardio:kind', kind);
     await setMeta(db, `cardio:last:${kind}`, JSON.stringify(Object.fromEntries(fields.map((f) => [f, value(f)]))));
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

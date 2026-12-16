@@ -24,6 +24,13 @@ export const whenNote = (w: CardioWhen) => `${w} lifting`;
 export const whenOf = (notes: string | null | undefined): CardioWhen | null =>
   notes === 'before lifting' ? 'before' : notes === 'after lifting' ? 'after' : null;
 
+/** Cardio the program asks for before or after the lifting. Machine fields are optional targets. */
+export type CardioPlan = { kind: CardioKind; minutes: number; speed?: number; incline?: number; level?: number; note?: string };
+export type SessionCardio = Partial<Record<CardioWhen, CardioPlan>>;
+
+export const planLabel = (p: CardioPlan) =>
+  cardioLabel({ kind: p.kind, minutes: p.minutes, speed: p.speed ?? null, incline: p.incline ?? null, level: p.level ?? null, distance_km: null });
+
 export function cardioLabel(c: { kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null }) {
   const k = CARDIO[c.kind as CardioKind] ?? CARDIO.other;
   const parts = [`${c.minutes} min`];
