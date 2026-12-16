@@ -30,6 +30,7 @@ export async function activeWorkout(db: SQLiteDatabase) {
 export async function nextSet(db: SQLiteDatabase, w: WorkoutRow): Promise<NextSet | null> {
   const key = w.session_key as SessionKey;
   const session = SESSIONS[key];
+  if (!session) return null; // a workout from an older block
   const week = w.block_week;
   const rows = await db.getAllAsync<SetRow>('SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index', w.id);
   const totalTarget = session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0);
@@ -79,7 +80,7 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   const w = await activeWorkout(db);
   if (w) {
     const n = await nextSet(db, w);
-    const name = SESSIONS[w.session_key as SessionKey].name;
+    const name = SESSIONS[w.session_key as SessionKey]?.name ?? w.session_key;
     const url = `bulkos://session/${w.session_key}`;
     if (!n) {
       return { mode: 'done', active: true, kicker: `${name.toUpperCase()} · ALL SETS DONE`, title: 'Nice work', line1: 'Finish to see your summary', line2: '', progress: 1, url, action: 'Finish', actionUrl: url };

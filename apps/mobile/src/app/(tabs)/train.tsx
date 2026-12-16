@@ -61,9 +61,10 @@ export default function Train() {
 
       <SectionHeader title="Sessions" />
       <View style={{ gap: S.sm }}>
-        {[1, 2, 3, 5, 6].map((d) => {
-          const k = WEEKDAY_SESSION[d] as SessionKey;
-          const s = SESSIONS[k];
+        {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+          const k = WEEKDAY_SESSION[d] as SessionKey | null;
+          const s = k ? SESSIONS[k] : undefined;
+          if (!k || !s) return null;
           const sets = s.slots.reduce((n, sl) => n + targetFor(sl, week).sets, 0);
           return (
             <Card key={d} onPress={() => router.push(`/preview/${k}`)} style={{ padding: S.md }}>

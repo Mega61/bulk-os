@@ -82,7 +82,7 @@ export default function Today() {
       {open ? (
         <Card tone="active" style={{ marginTop: S.lg }} onPress={() => router.push(`/session/${open.session_key}`)}>
           <View style={styles.rowBetween}>
-            <Text style={T.title}>{SESSIONS[open.session_key as SessionKey].name} in progress</Text>
+            <Text style={T.title}>{SESSIONS[open.session_key as SessionKey]?.name ?? open.session_key} in progress</Text>
             <Icon name="chevron-right" color={C.muted} />
           </View>
           <Text style={[T.label, { marginTop: 4 }]}>
@@ -91,7 +91,7 @@ export default function Today() {
           <View style={{ marginTop: S.md }}>
             <ProgressBar
               value={open.sets}
-              total={SESSIONS[open.session_key as SessionKey].slots.reduce((n, s) => n + targetFor(s, week).sets, 0)}
+              total={(SESSIONS[open.session_key as SessionKey]?.slots ?? []).reduce((n, s) => n + targetFor(s, week).sets, 0)}
             />
           </View>
         </Card>
@@ -170,7 +170,7 @@ export default function Today() {
               onPress={() => k && router.push(`/preview/${k}`)}
               style={[styles.day, isToday && styles.dayToday]}>
               <Text style={[T.caption, isToday && { color: C.text }]}>{DAYS[d]}</Text>
-              <Text style={[T.label, { color: k ? C.text : C.faint, marginTop: 2 }]}>{k ? SESSIONS[k].name : 'Rest'}</Text>
+              <Text style={[T.label, { color: k ? C.text : C.faint, marginTop: 2 }]}>{k ? (SESSIONS[k]?.name ?? k) : 'Rest'}</Text>
               <View style={[styles.dayMark, done && { backgroundColor: C.done }, !k && { opacity: 0 }]} />
             </Pressable>
           );
