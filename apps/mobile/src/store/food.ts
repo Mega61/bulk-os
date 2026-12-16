@@ -15,14 +15,31 @@ export function localStamp(d = new Date()) {
 }
 export const today = () => localStamp().slice(0, 10);
 
-/** Batches still in the fridge, then your saved foods (newest first), then the generic table. */
+/** Accent- and case-insensitive key ("Chía" = "chia"). */
+export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+type PantryRow = { id: number; name: string; per100: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null };
+
+/**
+ * Batches still in the fridge, then your saved foods (newest first), then the household pantry
+ * (Tandoor ingredients with nutrition, cached by refreshPantry: what either of you scanned), then the
+ * generic table.
+ */
 export async function catalog(db: SQLiteDatabase): Promise<(FoodDef & { source: string })[]> {
   const mine = await db.getAllAsync<SavedFood>(
     "SELECT * FROM food WHERE source != 'batch' OR created_at >= ? ORDER BY source = 'batch' DESC, created_at DESC",
     new Date(Date.now() - 5 * 86_400_000).toISOString(),
   );
-  const names = new Set(mine.map((f) => f.name.toLowerCase()));
-  return [...mine, ...GENERIC.filter((g) => !names.has(g.name.toLowerCase())).map((g) => ({ ...g, source: 'generic' }))];
+  const seen = new Set(mine.map((f) => fold(f.name)));
+  const shared: PantryRow[] = JSON.parse((await getMeta(db, 'pantry')) ?? '[]');
+  const out: (FoodDef & { source: string })[] = [...mine];
+  for (const p of shared) {
+    if (!p.per100 || seen.has(fold(p.name))) continue;
+    seen.add(fold(p.name));
+    out.push({ name: p.name, ...p.per100, source: 'pantry' });
+  }
+  for (const g of GENERIC) if (!seen.has(fold(g.name))) out.push({ ...g, source: 'generic' });
+  return out;
 }
 
 export async function saveFood(db: SQLiteDatabase, f: FoodDef, source: 'label' | 'ai' | 'custom' | 'batch') {

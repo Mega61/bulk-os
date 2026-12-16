@@ -172,10 +172,33 @@ async function conversions() {
 
 export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+// Tandoor takes ~3 s per page of foods, so keep the list in memory: answer from the copy right away and
+// refresh it in the background once it's a minute old. Only the very first call waits.
 let foodCache: { at: number; rows: TFood[] } | null = null;
-async function foods(fresh = false) {
-  if (fresh || !foodCache || Date.now() - foodCache.at > 60_000) foodCache = { at: Date.now(), rows: await all<TFood>('food/') };
+let refreshing: Promise<TFood[]> | null = null;
+function refreshFoods() {
+  refreshing ??= all<TFood>('food/')
+    .then((rows) => {
+      foodCache = { at: Date.now(), rows };
+      return rows;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+async function foods() {
+  if (!foodCache) return refreshFoods();
+  if (Date.now() - foodCache.at > 60_000) refreshFoods().catch((e) => console.warn('tandoor food refresh failed', e));
   return foodCache.rows;
+}
+/** After a write, patch the cached copy instead of re-reading 370 foods. */
+function cacheFood(f: TFood) {
+  if (!foodCache) return;
+  foodCache.rows = [...foodCache.rows.filter((r) => r.id !== f.id), f];
+}
+export function warmFoods() {
+  if (TANDOOR_URL && TANDOOR_TOKEN) refreshFoods().catch((e) => console.warn('tandoor warm-up failed', e));
 }
 
 const Per100Body = z.object({ kcal: z.number(), protein_g: z.number(), carbs_g: z.number(), fat_g: z.number() });
@@ -249,7 +272,7 @@ export function tandoorRoutes(app: Hono<AppEnv>) {
     const q = fold((c.req.query('q') ?? '').trim());
     const rows = await foods();
     const hits = q ? rows.filter((f) => q.split(/\s+/).every((w) => fold(f.name).includes(w))) : rows;
-    return c.json(hits.slice(0, q ? 60 : 1000).map(foodOut));
+    return c.json(hits.slice(0, q ? 60 : 5000).map(foodOut));
   });
 
   // Upsert an ingredient's nutrition per 100 g (from a scanned label), matched by exact name.
@@ -261,11 +284,11 @@ export function tandoorRoutes(app: Hono<AppEnv>) {
       properties_food_unit: { name: 'g' },
       properties: (Object.keys(ids) as (keyof Macros)[]).map((k) => ({ property_type: ids[k], property_amount: b.per100[k] })),
     };
-    const same = (await foods(true)).find((f) => fold(f.name) === fold(b.name));
+    const same = (await foods()).find((f) => fold(f.name) === fold(b.name));
     const food = same
       ? await t<TFood>(`food/${same.id}/`, { method: 'PATCH', body: JSON.stringify(props) })
       : await t<TFood>('food/', { method: 'POST', body: JSON.stringify({ name: b.name, ...props }) });
-    foodCache = null;
+    cacheFood(food);
     return c.json(foodOut(food));
   });
 }

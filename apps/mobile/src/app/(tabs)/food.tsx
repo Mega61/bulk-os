@@ -6,8 +6,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SLOTS, slotFor as guessSlot, slotName, slotsFor, totals, type FoodDef, type Item, type SlotKey, type TrainingDay } from '@/domain/food';
 import { loadTargets, type Targets } from '@/store/api';
-import { analyzePhoto, catalog, deleteMeal, localStamp, mealsOn, saveFood, saveMeal, syncFood, trainingToday, type Meal } from '@/store/food';
-import { loadRecipes, openBatch, pantry, servingItem, type Recipe } from '@/store/recipes';
+import { analyzePhoto, catalog, deleteMeal, localStamp, mealsOn, saveMeal, syncFood, trainingToday, type Meal } from '@/store/food';
+import { loadRecipes, openBatch, pantry, refreshPantry, saveIngredient, servingItem, type Recipe } from '@/store/recipes';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
 import { ApplyLabelSheet, Busy, LabelSheet, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
 import { Button, Icon, ProgressBar } from '@/ui/kit';
@@ -57,6 +57,8 @@ export default function Food() {
     useCallback(() => {
       loadTargets(db).then((r) => setT(r.targets));
       reload();
+      // The shared pantry (labels either of you scanned) for food search and photo matching.
+      refreshPantry(db).catch(() => {});
       // From a meal reminder: jump straight to quick add for that meal.
       if (slotParam && handledSlot.current !== slotParam && SLOTS.some((s) => s.key === slotParam)) {
         handledSlot.current = slotParam;
@@ -278,7 +280,7 @@ export default function Food() {
           guess={flow.guess}
           onClose={() => setFlow(null)}
           onSave={async (f) => {
-            await saveFood(db, f, 'label');
+            await saveIngredient(db, f); // your foods + the shared pantry, so the other phone sees it
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             syncFood(db).catch(() => {});
             // Scanned after eating: offer to swap it into a meal already logged today.
