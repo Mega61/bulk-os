@@ -1,6 +1,6 @@
 # Architecture
 
-bulk-os is a single-user system for one lifter. It covers three jobs:
+bulk-os is a small multi-user system: each person (Juan, his girlfriend) has their own token, goal (gain / lose / maintain), targets, training program and history. Recipes and ingredients in Tandoor are shared. It covers three jobs:
 
 1. **Training brain.** It plans mesocycles: weekly volume per muscle, RIR targets, progression and deloads. It works from logged sets, not from guesses.
 2. **Nutrition brain.** It sets calorie and protein targets from the real weight trend (adaptive TDEE) and logs food from photos.
@@ -38,6 +38,13 @@ The research behind these choices is summarized in [decisions/](decisions/).
 │  Metabase (existing): extra dashboards on the same tables       │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+## People
+
+- `person` table: goal, kcal, protein g/kg, fat g, weekly rate band, steps target, openScale name match, plus the `program` (JSON block the phone runs) and `last` (older apps' "last time" per exercise).
+- Auth: `API_TOKENS=id:token,...`; every synced row carries `person`, and every query is scoped to the token's person.
+- One scale for the household: openScale readings go to whoever's `openscale_match` is in the username.
+- `GET /v1/me` sets the phone up; `PUT /v1/me/program`, `PUT /v1/me/last` and `PATCH /v1/me` change it without an app rebuild.
 
 ## Repo layout (monorepo, pnpm workspaces)
 
