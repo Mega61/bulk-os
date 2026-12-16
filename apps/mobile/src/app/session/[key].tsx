@@ -13,6 +13,7 @@ import { getMeta, setMeta, syncWorkouts } from '@/store/api';
 import { plannedCardio } from '@/store/cardioPlan';
 import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
+import { currentMachine, setCurrentMachine } from '@/store/machines';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { removeSet, updateSet } from '@/store/sets';
 import { clearPlan, defaultPlan, loadPlan, savePlan } from '@/store/sessionPlan';
@@ -122,10 +123,11 @@ export default function SessionScreen() {
       created_at: localStamp(),
       unit,
       weight_in: weightIn,
+      machine: await currentMachine(db, names[slotIndex]),
     };
     const res = await db.runAsync(
-      `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       row.workout_id,
       row.slot_index,
       row.exercise,
@@ -136,6 +138,7 @@ export default function SessionScreen() {
       row.created_at,
       unit,
       weightIn,
+      row.machine ?? '',
     );
     const nextSets = [...sets, { id: res.lastInsertRowId, ...row }];
     setSets(nextSets);
@@ -580,16 +583,21 @@ function ActiveCard({
   const [photo, setPhoto] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [machine, setMachine] = useState<string | null>(null);
 
   useEffect(() => {
     latestPhoto(db, name).then(setPhoto);
-    lastPerformance(db, name, workoutId ?? undefined).then(setLast);
-  }, [db, name, workoutId]);
+    currentMachine(db, name).then(setMachine);
+  }, [db, name]);
+  // History and the planned load follow the machine in use.
+  useEffect(() => {
+    if (machine !== null) lastPerformance(db, name, workoutId ?? undefined, machine).then(setLast);
+  }, [db, name, workoutId, machine]);
 
   // Inputs show the planned set; edits apply until the plan changes (a set is logged, history loads, swap).
   const plan = plannedSet(slot, week, logged, last?.sets);
   // Not keyed on the unit: switching kg/lb keeps a typed number (it's what the plates say).
-  const sig = `${logged.length}|${last?.date ?? ''}|${name}`;
+  const sig = `${logged.length}|${last?.date ?? ''}|${name}|${machine ?? ''}`;
   const [edit, setEdit] = useState<{ sig: string; weight?: string; reps?: string; rir?: number | null }>({ sig: '' });
   const cur = edit.sig === sig ? edit : { sig };
   const prevLogged = logged.at(-1);
@@ -634,6 +642,7 @@ function ActiveCard({
           <Text style={T.headline} numberOfLines={2}>
             {name}
           </Text>
+          {machine ? <Text style={[T.label, { color: C.text }]}>{machine}</Text> : null}
           <Text style={[T.bodyStrong, { color: C.muted, marginTop: 2 }]}>
             {done >= t.sets ? (
               `All ${t.sets} sets done · tap one to fix it`
@@ -702,6 +711,11 @@ function ActiveCard({
         photo={photo}
         alternatives={[slot.exercise, ...(slot.alts ?? [])].filter((a) => a !== name)}
         swapLocked={done > 0}
+        machine={machine ?? ''}
+        onMachine={async (m) => {
+          await setCurrentMachine(db, name, m);
+          setMachine(m);
+        }}
         onUnit={onUnit}
         onPhoto={async () => setPhoto((await takeExercisePhoto(db, name)) ?? photo)}
         onSwap={(n) => {

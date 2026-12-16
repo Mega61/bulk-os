@@ -47,6 +47,7 @@ const WorkoutSet = z.object({
   created_at: z.string(),
   unit: z.enum(['kg', 'lb']).default('kg'),
   weight_in: z.number().nullable().optional(),
+  machine: z.string().max(60).default(''),
 });
 const Cardio = z.object({
   id: z.number().int(),
@@ -57,6 +58,7 @@ const Cardio = z.object({
   incline: z.number().nullable(),
   level: z.number().nullable(),
   distance_km: z.number().nullable(),
+  steps: z.number().nullable().optional(),
   notes: z.string().nullable().optional(),
   created_at: z.string(),
 });
@@ -107,20 +109,20 @@ app.post('/v1/sync/workouts', async (c) => {
     for (const s of body.sets) {
       if (!mine.has(s.workout_id)) continue;
       await client.query(
-        `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [s.workout_id, s.slot_index, s.exercise, s.set_index, s.weight_kg, s.reps, s.rir, local(s.created_at), s.unit, s.weight_in ?? null],
+        `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [s.workout_id, s.slot_index, s.exercise, s.set_index, s.weight_kg, s.reps, s.rir, local(s.created_at), s.unit, s.weight_in ?? null, s.machine],
       );
     }
     for (const c of body.cardio) {
       await client.query(
-        `INSERT INTO cardio (person, client_id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at)
-         VALUES ($11,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        `INSERT INTO cardio (person, client_id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, created_at, steps)
+         VALUES ($11,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12)
          ON CONFLICT (person, client_id) DO UPDATE SET workout_id=EXCLUDED.workout_id, kind=EXCLUDED.kind, minutes=EXCLUDED.minutes,
-           speed=EXCLUDED.speed, incline=EXCLUDED.incline, level=EXCLUDED.level, distance_km=EXCLUDED.distance_km,
+           speed=EXCLUDED.speed, incline=EXCLUDED.incline, level=EXCLUDED.level, distance_km=EXCLUDED.distance_km, steps=EXCLUDED.steps,
            notes=EXCLUDED.notes, created_at=EXCLUDED.created_at, synced_at=now()`,
         [`${c.id}:${c.created_at}`, c.workout_id && mine.has(c.workout_id) ? c.workout_id : null, c.kind, c.minutes, c.speed,
-          c.incline, c.level, c.distance_km, c.notes ?? null, local(c.created_at), person],
+          c.incline, c.level, c.distance_km, c.notes ?? null, local(c.created_at), person, c.steps ?? null],
       );
     }
     await client.query('COMMIT');
@@ -146,12 +148,12 @@ app.get('/v1/workouts', async (c) => {
   const ids = workouts.map((w) => w.id);
   const [sets, cardio] = await Promise.all([
     pool.query(
-      `SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, ${stamp('created_at')} AS created_at, unit, weight_in
+      `SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, ${stamp('created_at')} AS created_at, unit, weight_in, machine
        FROM workout_set WHERE workout_id = ANY($1) ORDER BY workout_id, slot_index, set_index`,
       [ids],
     ),
     pool.query(
-      `SELECT client_id, workout_id, kind, minutes, speed, incline, level, distance_km, notes, ${stamp('created_at')} AS created_at
+      `SELECT client_id, workout_id, kind, minutes, speed, incline, level, distance_km, steps, notes, ${stamp('created_at')} AS created_at
        FROM cardio WHERE person = $1 AND workout_id = ANY($2)`,
       [person, ids],
     ),

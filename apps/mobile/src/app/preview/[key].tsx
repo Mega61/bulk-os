@@ -9,6 +9,7 @@ import { PRIMARY, SESSIONS, type SessionKey } from '@/domain/program';
 import { showKg, type Unit } from '@/domain/units';
 import { plannedCardio } from '@/store/cardioPlan';
 import { lastPerformance } from '@/store/history';
+import { currentMachine, setCurrentMachine } from '@/store/machines';
 import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { defaultPlan, loadPlan, savePlan, type SessionPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
@@ -30,6 +31,7 @@ export default function Preview() {
   const [last, setLast] = useState<Record<number, Last>>({});
   const [photos, setPhotos] = useState<Record<number, string | null>>({});
   const [units, setUnits] = useState<Record<string, Unit>>({});
+  const [machines, setMachines] = useState<Record<number, string>>({});
   const [cardio, setCardio] = useState<Partial<Record<CardioWhen, CardioPlan>>>({});
 
   useEffect(() => {
@@ -50,13 +52,16 @@ export default function Preview() {
     (async () => {
       const l: Record<number, Last> = {};
       const p: Record<number, string | null> = {};
+      const m: Record<number, string> = {};
       for (let i = 0; i < session.slots.length; i++) {
         const n = names.split('|')[i];
-        l[i] = await lastPerformance(db, n);
+        m[i] = await currentMachine(db, n);
+        l[i] = await lastPerformance(db, n, undefined, m[i]);
         p[i] = await latestPhoto(db, n);
       }
       setLast(l);
       setPhotos(p);
+      setMachines(m);
     })();
   }, [db, names, session.slots.length]);
 
@@ -81,6 +86,11 @@ export default function Preview() {
   const setUnit = async (ex: string, u: Unit) => {
     setUnits({ ...units, [ex]: u });
     await saveUnit(db, ex, u);
+  };
+  const pickMachine = async (i: number, m: string) => {
+    await setCurrentMachine(db, nameOf(i), m);
+    setMachines({ ...machines, [i]: m });
+    setLast({ ...last, [i]: await lastPerformance(db, nameOf(i), undefined, m) });
   };
   const snap = async (i: number) => {
     const uri = await takeExercisePhoto(db, nameOf(i));
@@ -128,6 +138,7 @@ export default function Preview() {
                     {nameOf(i)}
                   </Text>
                   <Text style={T.caption} numberOfLines={1}>
+                    {machines[i] ? `${machines[i]} · ` : ''}
                     {t.sets}×{t.reps}
                     {best ? ` · last ${showKg(best.weight_kg, u)}×${best.reps}` : ''}
                   </Text>
@@ -165,6 +176,8 @@ export default function Preview() {
           unit={unitOf(nameOf(menu))}
           photo={photos[menu] ?? null}
           alternatives={[session.slots[menu].exercise, ...(session.slots[menu].alts ?? [])].filter((a) => a !== nameOf(menu))}
+          machine={machines[menu] ?? ''}
+          onMachine={(m) => pickMachine(menu, m)}
           onUnit={(u) => setUnit(nameOf(menu), u)}
           onPhoto={() => snap(menu)}
           onSwap={(n) => swap(menu, n)}

@@ -112,6 +112,15 @@ export async function migrate(db: SQLiteDatabase) {
       PRAGMA user_version = 6;
     `);
   }
+  if (v < 7) {
+    // machine: which of the gym's machines for this exercise ('' = the usual one, incl. Liftoff history).
+    // steps: stairmaster console steps; distance_km already covers treadmill/bike/elliptical.
+    await db.execAsync(`
+      ALTER TABLE workout_set ADD COLUMN machine TEXT NOT NULL DEFAULT '';
+      ALTER TABLE cardio ADD COLUMN steps REAL;
+      PRAGMA user_version = 7;
+    `);
+  }
 }
 
 export type WorkoutRow = {
@@ -135,6 +144,7 @@ export type SetRow = {
   created_at: string;
   unit?: 'kg' | 'lb';
   weight_in?: number | null;
+  machine?: string;
 };
 
 export type CardioRow = {
@@ -147,6 +157,7 @@ export type CardioRow = {
   level: number | null;
   distance_km: number | null;
   notes: string | null;
+  steps?: number | null;
   created_at: string;
 };
 
