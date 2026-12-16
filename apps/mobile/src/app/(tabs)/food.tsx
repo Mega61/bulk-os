@@ -12,7 +12,7 @@ import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
 import { ApplyLabelSheet, Busy, LabelSheet, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
 import { Button, Icon, ProgressBar } from '@/ui/kit';
 import { CookSheet, RecipeEditor, RecipesSheet } from '@/ui/RecipeSheets';
-import { snap } from '@/ui/snap';
+import { pickPhoto, snap } from '@/ui/snap';
 import { C, F, R, S, T } from '@/ui/theme';
 
 type Flow =
@@ -84,10 +84,13 @@ export default function Food() {
     await afterChange();
   };
 
-  const photoMeal = async () => {
-    const uri = await snap('meals');
+  // From the gallery the meal is logged when the photo was taken (EXIF), e.g. lunch snapped with the camera app.
+  const photoMeal = async (from: 'camera' | 'gallery') => {
+    const shot = from === 'camera' ? { uri: await snap('meals'), takenAt: null } : await pickPhoto('meals');
+    const uri = shot?.uri;
     if (!uri) return;
-    const base: MealDraft = { eaten_at: localStamp(), slot: slotFor(), note: null, source: 'photo', photo_uri: uri, items: [] };
+    const at = shot.takenAt ?? new Date();
+    const base: MealDraft = { eaten_at: localStamp(at), slot: guessSlot(at, training), note: null, source: 'photo', photo_uri: uri, items: [] };
     setFlow({ kind: 'busy', label: 'Reading your plate…' });
     try {
       // Refresh recipes in the background so new ones are recognisable next time; use what's cached now.
@@ -159,7 +162,10 @@ export default function Food() {
           </Text>
         ) : null}
 
-        <Button label="Snap meal" icon="camera" size="lg" style={{ marginTop: S.xl }} onPress={photoMeal} />
+        <View style={[styles.actions, { marginTop: S.xl }]}>
+          <Button label="Snap meal" icon="camera" size="lg" style={{ flex: 1 }} onPress={() => photoMeal('camera')} />
+          <Button label="Gallery" icon="image-outline" size="lg" kind="tonal" onPress={() => photoMeal('gallery')} />
+        </View>
         <View style={styles.actions}>
           <Button label="Quick add" kind="tonal" icon="lightning-bolt" style={{ flex: 1 }} onPress={() => setFlow({ kind: 'quick', slot: slotFor() })} />
           <Button label="Scan label" kind="outline" icon="barcode-scan" style={{ flex: 1 }} onPress={scanLabel} />
