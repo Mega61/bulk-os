@@ -1,6 +1,7 @@
 # bulk-os API on the home server. Secrets live in infra/.env on the server (never committed):
 #   DATABASE_URL=postgres://bulkos:<password>@postgress:5432/bulkos
-#   API_TOKEN=<long random token>
+#   API_TOKENS=juan:<long random token>,<id>:<long random token>   (one per person; ids match the person table)
+#   API_TOKEN=<legacy single token, belongs to PERSON>   (phones built before multi-user)
 #   GEMINI_API_KEY=<key from aistudio.google.com>   (food photo + label reading)
 #   GEMINI_MODEL=<optional model id override>
 #   TANDOOR_URL=https://tandoor.kumaforce.com   (recipes + ingredient nutrition live in Tandoor)
@@ -13,8 +14,7 @@ services:
     env_file: .env
     environment:
       TZ: America/Bogota
-      PERSON: juan
-      TARGET_KCAL: "2700"
+      PERSON: juan # owner of the legacy API_TOKEN; targets now live per person in the person table
       PHOTO_DIR: /data/photos
     volumes:
       - ./photos:/data/photos # machine photos from the phone (host dir owned by uid 1000)

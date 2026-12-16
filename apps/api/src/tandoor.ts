@@ -1,6 +1,8 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 
+import type { AppEnv } from './people.js';
+
 // Tandoor is the recipe + ingredient store; nobody opens its UI. The phone talks to these routes,
 // which read and write Tandoor's REST API and do the nutrition maths here.
 const TANDOOR_URL = (process.env.TANDOOR_URL ?? '').replace(/\/$/, '');
@@ -208,7 +210,7 @@ const recipePayload = (b: z.infer<typeof RecipeBody>) => ({
 
 const foodOut = (f: TFood) => ({ id: f.id, name: f.name, per100: per100(f) });
 
-export function tandoorRoutes(app: Hono) {
+export function tandoorRoutes(app: Hono<AppEnv>) {
   app.use('/v1/*', async (c, next) => {
     if (!/^\/v1\/(recipes|ingredients)\b/.test(c.req.path) || (TANDOOR_URL && TANDOOR_TOKEN)) return next();
     return c.json({ error: 'TANDOOR_URL/TANDOOR_TOKEN not set on the server' }, 503);
