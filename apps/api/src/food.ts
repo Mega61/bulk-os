@@ -133,7 +133,7 @@ export function foodRoutes(app: Hono<AppEnv>) {
     // The user's own foods (scanned labels, recipes, cooked batches): the model names one when it sees it.
     let pantry: string[] = [];
     try {
-      pantry = z.array(z.string().max(120)).max(200).parse(JSON.parse(String(form.pantry ?? '[]')));
+      pantry = z.array(z.string().max(120)).max(800).parse(JSON.parse(String(form.pantry ?? '[]')));
     } catch {
       pantry = [];
     }

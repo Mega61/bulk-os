@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { gramStep, SLOTS, TEMPLATES, totals, type FoodDef, type Item, type SlotKey } from '@/domain/food';
-import { catalog, type Meal } from '@/store/food';
+import { catalog, fold, type Meal } from '@/store/food';
 
 import { Button, Chip, Icon } from './kit';
 import { C, F, R, S, T } from './theme';
@@ -133,7 +133,7 @@ export function MealSheet({
   );
 }
 
-/** Search your labels and the generic table. */
+/** Search your foods, the household pantry and the generic table (drawn 80 at a time; type to narrow). */
 export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; onClose: () => void }) {
   const db = useSQLiteContext();
   const [all, setAll] = useState<(FoodDef & { source: string })[]>([]);
@@ -141,7 +141,8 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
   useEffect(() => {
     catalog(db).then(setAll);
   }, [db]);
-  const shown = q ? all.filter((f) => f.name.toLowerCase().includes(q.toLowerCase())) : all;
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  const shown = (words.length ? all.filter((f) => words.every((w) => fold(f.name).includes(w))) : all).slice(0, 80);
   return (
     <Sheet onClose={onClose} tall>
       <TextInput style={styles.search} value={q} onChangeText={setQ} placeholder="Search food" placeholderTextColor={C.faint} autoFocus />
@@ -156,7 +157,7 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
                 per 100 g: {r0(f.kcal)} kcal · {f.protein_g} g protein
               </Text>
             </View>
-            {f.source === 'label' ? <Icon name="barcode-scan" size={18} color={C.muted} /> : null}
+            {f.source === 'label' || f.source === 'pantry' ? <Icon name="barcode-scan" size={18} color={C.muted} /> : null}
             {f.source === 'batch' ? <Icon name="pot-steam-outline" size={18} color={C.muted} /> : null}
           </Pressable>
         ))}
@@ -187,7 +188,7 @@ export function QuickAddSheet({
           <Icon name="barcode-scan" color={C.accent} />
           <View style={{ flex: 1 }}>
             <Text style={T.bodyStrong}>From my foods</Text>
-            <Text style={T.caption}>Your labels, batches and the basics</Text>
+            <Text style={T.caption}>Labels you both scanned, batches and the basics</Text>
           </View>
           <Icon name="chevron-right" color={C.muted} />
         </Pressable>

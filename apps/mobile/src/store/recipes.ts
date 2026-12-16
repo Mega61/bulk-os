@@ -4,7 +4,7 @@ import type { FoodDef, Item, Per100 } from '@/domain/food';
 
 import { API_URL, getMeta, setMeta } from './api';
 import { apiToken } from './profile';
-import { catalog, saveFood } from './food';
+import { catalog, fold, saveFood } from './food';
 
 // Recipes and ingredient nutrition live in Tandoor behind the API; the phone never talks to Tandoor.
 export type RecipeIngredient = {
@@ -61,7 +61,30 @@ export async function loadRecipes(db: SQLiteDatabase): Promise<{ recipes: Recipe
 export const saveRecipe = (d: RecipeDraft, id?: number) =>
   call<Recipe>(id ? `/v1/recipes/${id}` : '/v1/recipes', { method: id ? 'PUT' : 'POST', body: JSON.stringify(d) });
 export const deleteRecipe = (id: number) => call(`/v1/recipes/${id}`, { method: 'DELETE' });
-export const searchIngredients = (q: string) => call<Ingredient[]>(`/v1/ingredients?q=${encodeURIComponent(q)}`);
+// ---------- the household pantry (Tandoor ingredients), cached on the phone and searched locally ----------
+
+export async function cachedPantry(db: SQLiteDatabase): Promise<Ingredient[]> {
+  return JSON.parse((await getMeta(db, 'pantry')) ?? '[]');
+}
+
+/** The whole pantry in one call (~35 KB); search then happens on the phone, instantly and offline. */
+export async function refreshPantry(db: SQLiteDatabase): Promise<Ingredient[]> {
+  const rows = await call<Ingredient[]>('/v1/ingredients', {}, 30000);
+  await setMeta(db, 'pantry', JSON.stringify(rows));
+  return rows;
+}
+
+async function cacheIngredient(db: SQLiteDatabase, ing: Ingredient) {
+  const rows = (await cachedPantry(db)).filter((r) => r.id !== ing.id && fold(r.name) !== fold(ing.name));
+  await setMeta(db, 'pantry', JSON.stringify([...rows, ing]));
+}
+
+/** Pantry matches for a search: every word must appear, accents ignored; ingredients with nutrition first. */
+export function searchPantry(rows: Ingredient[], q: string, limit = 60) {
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  const hits = words.length ? rows.filter((r) => words.every((w) => fold(r.name).includes(w))) : rows;
+  return [...hits].sort((a, b) => Number(!!b.per100) - Number(!!a.per100) || a.name.localeCompare(b.name)).slice(0, limit);
+}
 
 /** Write an ingredient's nutrition per 100 g to Tandoor (created if the name is new). */
 export function postIngredient(f: FoodDef) {
@@ -69,10 +92,27 @@ export function postIngredient(f: FoodDef) {
   return call<Ingredient>('/v1/ingredients', { method: 'POST', body: JSON.stringify({ name: f.name, per100 }) });
 }
 
-/** A scanned label: nutrition goes to the Tandoor ingredient and to your local foods for meal logging. */
-export async function saveIngredient(db: SQLiteDatabase, f: FoodDef) {
+/** A label scanned before the pantry was shared: copy it to Tandoor without making anyone wait. */
+export function shareLater(db: SQLiteDatabase, f: FoodDef) {
+  postIngredient(f)
+    .then((ing) => cacheIngredient(db, ing))
+    .catch(() => {});
+}
+
+/**
+ * A scanned label: saved to your foods right away and shared to the household pantry (Tandoor), so the
+ * other phone sees it too. Returns the pantry ingredient, or a local stand-in when offline.
+ */
+export async function saveIngredient(db: SQLiteDatabase, f: FoodDef): Promise<Ingredient> {
   await saveFood(db, f, 'label');
-  return postIngredient(f);
+  const per100 = { kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g };
+  try {
+    const ing = await postIngredient(f);
+    await cacheIngredient(db, ing);
+    return ing;
+  } catch {
+    return { id: 0, name: f.name, per100 };
+  }
 }
 
 const scale = (m: Per100, k: number): Per100 => ({ kcal: m.kcal * k, protein_g: m.protein_g * k, carbs_g: m.carbs_g * k, fat_g: m.fat_g * k });
@@ -111,7 +151,7 @@ export type PantryFood = { name: string; per100: Per100 };
 
 /** Foods the photo step should recognise as yours: scanned labels, batches in the fridge, servings recipes. */
 export async function pantry(db: SQLiteDatabase): Promise<PantryFood[]> {
-  const mine = (await catalog(db)).filter((f) => f.source === 'label' || f.source === 'batch' || f.source === 'custom');
+  const mine = (await catalog(db)).filter((f) => ['label', 'batch', 'custom', 'pantry'].includes(f.source));
   const recipes: Recipe[] = JSON.parse((await getMeta(db, 'recipes')) ?? '[]');
   const out = new Map<string, PantryFood>();
   for (const f of mine) out.set(f.name.toLowerCase(), { name: f.name, per100: { kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g } });

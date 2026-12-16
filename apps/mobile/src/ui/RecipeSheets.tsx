@@ -4,18 +4,20 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { FoodDef, Per100 } from '@/domain/food';
-import { analyzePhoto, catalog } from '@/store/food';
+import { analyzePhoto, catalog, fold } from '@/store/food';
 import {
+  cachedPantry,
   cookBatch,
   deleteRecipe,
   loadPots,
   loadRecipes,
-  postIngredient,
+  refreshPantry,
   saveIngredient,
   savePots,
   saveRecipe,
-  searchIngredients,
+  searchPantry,
   serving,
+  shareLater,
   type Ingredient,
   type Pot,
   type Recipe,
@@ -285,34 +287,30 @@ export function RecipeEditor({ recipe, onSaved, onClose }: { recipe: Recipe | nu
   );
 }
 
-/** Search Tandoor ingredients (plus your scanned labels not in Tandoor yet), or scan a new label. */
+/** Search the household pantry (cached on the phone, so it's instant) plus labels not shared yet, or scan a new one. */
 function IngredientPicker({ onPick, onScan, onClose }: { onPick: (i: Ingredient) => void; onScan: () => void; onClose: () => void }) {
   const db = useSQLiteContext();
   const [q, setQ] = useState('');
-  const [hits, setHits] = useState<Ingredient[]>([]);
+  const [rows, setRows] = useState<Ingredient[]>([]);
   const [labels, setLabels] = useState<FoodDef[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     catalog(db).then((all) => setLabels(all.filter((f) => f.source === 'label')));
+    cachedPantry(db).then(setRows);
+    // Pick up what the other phone scanned; the cached copy is already on screen.
+    refreshPantry(db)
+      .then((r) => {
+        setRows(r);
+        setError(null);
+      })
+      .catch((e: Error) => setError(e.message));
   }, [db]);
-  useEffect(() => {
-    const id = setTimeout(() => {
-      searchIngredients(q.trim())
-        .then((r) => {
-          setHits(r);
-          setError(null);
-        })
-        .catch((e: Error) => setError(e.message));
-    }, 250);
-    return () => clearTimeout(id);
-  }, [q]);
 
-  const ql = q.trim().toLowerCase();
-  const names = new Set(hits.map((h) => h.name.toLowerCase()));
-  const mine = labels.filter((l) => !names.has(l.name.toLowerCase()) && (!ql || l.name.toLowerCase().includes(ql)));
-  // Ingredients with nutrition first.
-  const shown = [...hits].sort((a, b) => Number(!!b.per100) - Number(!!a.per100));
+  const ql = fold(q);
+  const shown = searchPantry(rows, q);
+  const names = new Set(rows.map((h) => fold(h.name)));
+  const mine = labels.filter((l) => !names.has(fold(l.name)) && (!ql || fold(l.name).includes(ql))).slice(0, 20);
 
   return (
     <Sheet onClose={onClose} tall>
@@ -324,10 +322,9 @@ function IngredientPicker({ onPick, onScan, onClose }: { onPick: (i: Ingredient)
           <Pressable
             key={`l:${l.name}`}
             style={styles.pick}
-            onPress={async () => {
-              // A label scanned before recipes existed: copy it to Tandoor on first use.
-              const ing = await postIngredient(l).catch(() => null);
-              onPick(ing ?? { id: 0, name: l.name, per100: l });
+            onPress={() => {
+              shareLater(db, l);
+              onPick({ id: 0, name: l.name, per100: { kcal: l.kcal, protein_g: l.protein_g, carbs_g: l.carbs_g, fat_g: l.fat_g } });
             }}
             android_ripple={{ color: C.lineSoft }}>
             <View style={{ flex: 1 }}>
@@ -353,7 +350,7 @@ function IngredientPicker({ onPick, onScan, onClose }: { onPick: (i: Ingredient)
             </View>
           </Pressable>
         ))}
-        {ql && !names.has(ql) ? (
+        {ql && !names.has(ql) && !mine.some((l) => fold(l.name) === ql) ? (
           <Pressable style={styles.pick} onPress={() => onPick({ id: 0, name: q.trim(), per100: null })} android_ripple={{ color: C.lineSoft }}>
             <Icon name="plus" color={C.muted} />
             <Text style={[T.body, { flex: 1 }]}>Add “{q.trim()}”</Text>

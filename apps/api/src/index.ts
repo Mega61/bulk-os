@@ -11,7 +11,7 @@ import { migrate, pool } from './db.js';
 import { foodRoutes } from './food.js';
 import { healthRoutes } from './health.js';
 import { auth, getPerson, macros, me, personRoutes, tokenMap, trendStatus, type AppEnv } from './people.js';
-import { tandoorRoutes } from './tandoor.js';
+import { tandoorRoutes, warmFoods } from './tandoor.js';
 import { local } from './time.js';
 import { dailyFirst, ema, weeklyRate } from './trend.js';
 
@@ -359,5 +359,6 @@ app.onError((err, c) => {
 });
 
 await migrate();
+warmFoods();
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (i) => console.log(`bulk-os api on :${i.port}`));
