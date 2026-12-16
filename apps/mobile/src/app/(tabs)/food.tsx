@@ -151,7 +151,7 @@ export default function Food() {
           <Text style={[T.title]}>{r0(day.kcal).toLocaleString('en-US')}</Text>
           <Text style={[T.body, { color: C.muted }]}> / {t?.kcal.toLocaleString('en-US') ?? '–'} kcal</Text>
         </View>
-        <ProgressBar value={day.kcal} total={t?.kcal ?? 2700} />
+        <ProgressBar value={day.kcal} total={t?.kcal ?? 2000} />
         {next ? (
           <Text style={[T.label, { marginTop: S.md }]}>
             Next: {next.name} at {String(next.hour).padStart(2, '0')}:{String(next.minute).padStart(2, '0')}

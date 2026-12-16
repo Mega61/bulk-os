@@ -99,6 +99,7 @@ const Week = z.object({
 export const Program = z
   .object({
     name: z.string(),
+    summary: z.string().optional(), // one line for the Train tab
     start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     weeks: z.array(Week).min(1),
     weekdays: z.array(z.string().nullable()).length(7), // 0 = Sunday

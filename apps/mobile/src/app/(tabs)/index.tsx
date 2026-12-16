@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { blockWeek, estimateMinutes, sessionForToday, targetFor, weekRule } from '@/domain/plan';
 import { BLOCK, SESSIONS, WEEKDAY_SESSION, type SessionKey } from '@/domain/program';
 import { loadTargets, syncWorkouts, type Targets } from '@/store/api';
+import { useProfile } from '@/store/profile';
 import type { WorkoutRow } from '@/store/db';
 import { refreshSurfaces } from '@/surfaces/notify';
 import { connectHealth, healthConnected, lastHealth, syncHealth, type HealthSummary } from '@/store/health';
@@ -33,6 +34,7 @@ export default function Today() {
   const [targets, setTargets] = useState<Targets | null>(null);
   const [health, setHealth] = useState<HealthSummary | null>(null);
   const [hcOn, setHcOn] = useState<boolean | null>(null);
+  const { goal, stepsTarget } = useProfile();
 
   const refreshHealth = useCallback(async () => {
     const on = await healthConnected();
@@ -115,7 +117,9 @@ export default function Today() {
         <Card style={{ marginTop: S.lg }}>
           <Text style={T.title}>Rest day</Text>
           <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>
-            Recovery is when you grow. Hit your protein, sleep 7–9 h, weigh in tomorrow morning.
+            {goal === 'lose'
+              ? `Recovery day. Walk${stepsTarget ? ` ${stepsTarget.toLocaleString('en-US')} steps` : ''}, hit your protein, sleep 7–9 h, weigh in tomorrow morning.`
+              : 'Recovery is when you grow. Hit your protein, sleep 7–9 h, weigh in tomorrow morning.'}
           </Text>
         </Card>
       )}
@@ -147,6 +151,7 @@ export default function Today() {
           <View style={styles.healthCell}>
             <Text style={T.caption}>Steps</Text>
             <Text style={T.title}>{health.today?.steps != null ? health.today.steps.toLocaleString('en-US') : '–'}</Text>
+            {stepsTarget ? <ProgressBar value={health.today?.steps ?? 0} total={stepsTarget} /> : null}
             {health.night?.hr_min ? <Text style={T.caption}>sleeping HR {Math.round(health.night.hr_min)}</Text> : null}
           </View>
         </View>
@@ -183,6 +188,7 @@ export default function Today() {
               <Text style={[T.label, { marginTop: 4 }]}>
                 {targets.protein_per_meal_g} g protein × 4 meals
                 {targets.trend_weight_kg ? ` · trend ${targets.trend_weight_kg} kg` : ''}
+                {targets.weekly_rate_kg !== null && targets.status !== 'on track' ? ` · ${targets.status}` : ''}
               </Text>
             </View>
             <Icon name="chevron-right" color={C.muted} />

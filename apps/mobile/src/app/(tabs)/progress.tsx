@@ -6,7 +6,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { API_TOKEN, loadWeights, OPENSCALE_WEBHOOK, syncWorkouts, type WeightPoint } from '@/store/api';
+import { loadWeights, OPENSCALE_WEBHOOK, syncWorkouts, type WeightPoint } from '@/store/api';
+import { apiToken } from '@/store/profile';
 import { fmtDay } from '@/ui/format';
 import { Button, Card, SectionHeader } from '@/ui/kit';
 import { C, S, T } from '@/ui/theme';
@@ -100,7 +101,7 @@ export default function Progress() {
           icon="key-outline"
           label="Copy openScale auth header"
           onPress={async () => {
-            await Clipboard.setStringAsync(`Bearer ${API_TOKEN}`);
+            await Clipboard.setStringAsync(`Bearer ${apiToken()}`);
             setMsg('Copied: paste in openScale sync → Webhook → Authorization');
           }}
         />

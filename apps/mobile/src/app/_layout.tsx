@@ -1,36 +1,61 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
-import { SQLiteProvider } from 'expo-sqlite';
+import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 
 import { DB_NAME, migrate } from '@/store/db';
+import { initProfile, refreshProfile, useProfile } from '@/store/profile';
 import { Surfaces } from '@/surfaces/Surfaces';
 import { C, F } from '@/ui/theme';
+import { WhoAreYou } from '@/ui/WhoAreYou';
 
 const theme = {
   ...DarkTheme,
   colors: { ...DarkTheme.colors, background: C.bg, card: C.bg, text: C.text, border: C.lineSoft, primary: C.accent },
 };
 
+async function init(db: SQLiteDatabase) {
+  await migrate(db);
+  await initProfile(db);
+}
+
 export default function RootLayout() {
   return (
-    <SQLiteProvider databaseName={DB_NAME} onInit={migrate}>
+    <SQLiteProvider databaseName={DB_NAME} onInit={init}>
       <ThemeProvider value={theme}>
-        <Surfaces />
         <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerStyle: { backgroundColor: C.bg },
-            headerTintColor: C.text,
-            headerShadowVisible: false,
-            headerTitleStyle: { fontFamily: F.display, fontSize: 20 },
-            contentStyle: { backgroundColor: C.bg },
-          }}>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="preview/[key]" options={{ title: 'Preview' }} />
-          <Stack.Screen name="session/[key]" options={{ title: 'Session' }} />
-          <Stack.Screen name="summary/[id]" options={{ title: 'Summary', headerBackVisible: false }} />
-        </Stack>
+        <Root />
       </ThemeProvider>
     </SQLiteProvider>
+  );
+}
+
+function Root() {
+  const db = useSQLiteContext();
+  const { person } = useProfile();
+
+  // Pick up program / goal changes made on the server; the cached copy already rendered.
+  useEffect(() => {
+    if (person) refreshProfile(db).catch(() => {});
+  }, [db, person]);
+
+  if (!person) return <WhoAreYou />;
+  return (
+    <>
+      <Surfaces />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: C.bg },
+          headerTintColor: C.text,
+          headerShadowVisible: false,
+          headerTitleStyle: { fontFamily: F.display, fontSize: 20 },
+          contentStyle: { backgroundColor: C.bg },
+        }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="preview/[key]" options={{ title: 'Preview' }} />
+        <Stack.Screen name="session/[key]" options={{ title: 'Session' }} />
+        <Stack.Screen name="summary/[id]" options={{ title: 'Summary', headerBackVisible: false }} />
+      </Stack>
+    </>
   );
 }

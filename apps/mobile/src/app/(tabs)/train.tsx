@@ -38,7 +38,7 @@ export default function Train() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={T.headline}>{BLOCK.name}</Text>
       <Text style={[T.body, { color: C.muted, marginTop: 2 }]}>
-        6 weeks · PPL + Upper/Lower · arms priority · started {fmtDay(BLOCK.start)}
+        {BLOCK.weeks} weeks{BLOCK.summary ? ` · ${BLOCK.summary}` : ''} · started {fmtDay(BLOCK.start)}
       </Text>
 
       <View style={styles.weeks}>

@@ -2,10 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { SetRow } from './db';
 
-type LastSets = { date: string; sets: { weight_kg: number; reps: number; rir?: number | null }[] };
-
-// Generated from the Liftoff export by scripts/build-last-performance.py (gitignored).
-const liftoff: Record<string, LastSets> = require('../private/last.json');
+import { lastFromOtherApps, type LastSets } from './profile';
 
 /** Most recent performance for an exercise from a finished session: this app's log first, then Liftoff history. */
 export async function lastPerformance(
@@ -27,5 +24,5 @@ export async function lastPerformance(
     );
     return { date: latest.started_at.slice(0, 10), sets };
   }
-  return liftoff[exercise];
+  return lastFromOtherApps(exercise);
 }
