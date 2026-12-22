@@ -59,8 +59,12 @@ function bundledLast(id: string): Record<string, LastSets> {
   }
 }
 
+let program: ProgramData = JUAN_BLOCK1;
+export const currentProgram = () => program;
+
 function applyMe(person: Person, me: Partial<Me>) {
-  setProgram(me.program ?? JUAN_BLOCK1);
+  program = me.program ?? JUAN_BLOCK1;
+  setProgram(program);
   apply({
     person,
     goal: me.goal ?? 'gain',

@@ -4,10 +4,11 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { blockWeek, estimateMinutes, targetFor, weekRule } from '@/domain/plan';
-import { BLOCK, SESSIONS, WEEKDAY_SESSION, WEEKS, type SessionKey } from '@/domain/program';
+import { BLOCK, SESSIONS, sessionName, WEEKDAY_SESSION, WEEKS, type SessionKey } from '@/domain/program';
 import { CARDIO, cardioLabel, type CardioKind } from '@/domain/cardio';
 import { fmtDay, fmtDayLong } from '@/ui/format';
 import type { CardioRow, WorkoutRow } from '@/store/db';
+import { syncAll } from '@/store/sync';
 import { CardioSheet } from '@/ui/CardioSheet';
 import { Button, Card, Icon, SectionHeader } from '@/ui/kit';
 import { C, R, S, T } from '@/ui/theme';
@@ -20,9 +21,15 @@ export default function Train() {
   const [history, setHistory] = useState<(WorkoutRow & { sets: number })[]>([]);
   const [cardio, setCardio] = useState<CardioRow[]>([]);
   const [cardioOpen, setCardioOpen] = useState(false);
+  const [editing, setEditing] = useState<CardioRow | null>(null);
   const loadCardio = useCallback(() => {
     db.getAllAsync<CardioRow>('SELECT * FROM cardio ORDER BY created_at DESC LIMIT 10').then(setCardio);
   }, [db]);
+
+  const saved = () => {
+    loadCardio();
+    syncAll(db).catch(() => {});
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -87,13 +94,13 @@ export default function Train() {
         <Text style={[T.body, { color: C.muted }]}>Stairmaster, treadmill, bike: log time plus speed, incline or level as the console shows.</Text>
       ) : (
         cardio.map((c) => (
-          <View key={c.id} style={styles.histRow}>
+          <Pressable key={c.id} style={styles.histRow} onPress={() => setEditing(c)} accessibilityHint="Edit" android_ripple={{ color: C.lineSoft }}>
             <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
             <View style={{ flex: 1, marginLeft: S.sm }}>
               <Text style={T.bodyStrong}>{cardioLabel(c)}</Text>
               <Text style={T.caption}>{fmtDayLong(c.created_at)} · {c.created_at.slice(11, 16)}</Text>
             </View>
-          </View>
+          </Pressable>
         ))
       )}
 
@@ -107,7 +114,7 @@ export default function Train() {
           <Pressable key={w.id} style={styles.histRow} onPress={() => router.push(`/summary/${w.id}`)} android_ripple={{ color: C.lineSoft }}>
             <View style={{ flex: 1 }}>
               <Text style={T.bodyStrong}>
-                {SESSIONS[w.session_key as SessionKey]?.name ?? w.session_key} · week {w.block_week}
+                {sessionName(w.session_key)} · week {w.block_week}
               </Text>
               <Text style={T.caption}>
                 {fmtDayLong(w.started_at)} · {w.sets} sets
@@ -117,7 +124,8 @@ export default function Train() {
           </Pressable>
         ))
       )}
-      <CardioSheet visible={cardioOpen} workoutId={null} onClose={() => setCardioOpen(false)} onSaved={loadCardio} />
+      <CardioSheet visible={cardioOpen} workoutId={null} onClose={() => setCardioOpen(false)} onSaved={saved} />
+      <CardioSheet visible={!!editing} workoutId={editing?.workout_id ?? null} editing={editing} onClose={() => setEditing(null)} onSaved={saved} />
     </ScrollView>
   );
 }

@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -10,7 +10,6 @@ import { showKg, type Unit } from '@/domain/units';
 import { plannedCardio } from '@/store/cardioPlan';
 import { lastPerformance } from '@/store/history';
 import { currentMachine, setCurrentMachine } from '@/store/machines';
-import { latestPhoto, takeExercisePhoto } from '@/store/photos';
 import { defaultPlan, loadPlan, savePlan, type SessionPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
 import { ExerciseThumb } from '@/ui/Demo';
@@ -20,7 +19,13 @@ import { C, F, R, S, T } from '@/ui/theme';
 
 type Last = Awaited<ReturnType<typeof lastPerformance>>;
 
-export default function Preview() {
+export default function PreviewScreen() {
+  const { key } = useLocalSearchParams<{ key: SessionKey }>();
+  // A reminder or link from an older program.
+  return SESSIONS[key] ? <Preview key={key} /> : <Redirect href="/train" />;
+}
+
+function Preview() {
   const db = useSQLiteContext();
   const { key } = useLocalSearchParams<{ key: SessionKey }>();
   const session = SESSIONS[key];
@@ -29,7 +34,6 @@ export default function Preview() {
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<number | null>(null);
   const [last, setLast] = useState<Record<number, Last>>({});
-  const [photos, setPhotos] = useState<Record<number, string | null>>({});
   const [units, setUnits] = useState<Record<string, Unit>>({});
   const [machines, setMachines] = useState<Record<number, string>>({});
   const [cardio, setCardio] = useState<Partial<Record<CardioWhen, CardioPlan>>>({});
@@ -51,16 +55,13 @@ export default function Preview() {
   useEffect(() => {
     (async () => {
       const l: Record<number, Last> = {};
-      const p: Record<number, string | null> = {};
       const m: Record<number, string> = {};
       for (let i = 0; i < session.slots.length; i++) {
         const n = names.split('|')[i];
         m[i] = await currentMachine(db, n);
         l[i] = await lastPerformance(db, n, undefined, m[i]);
-        p[i] = await latestPhoto(db, n);
       }
       setLast(l);
-      setPhotos(p);
       setMachines(m);
     })();
   }, [db, names, session.slots.length]);
@@ -92,11 +93,6 @@ export default function Preview() {
     setMachines({ ...machines, [i]: m });
     setLast({ ...last, [i]: await lastPerformance(db, nameOf(i), undefined, m) });
   };
-  const snap = async (i: number) => {
-    const uri = await takeExercisePhoto(db, nameOf(i));
-    if (uri) setPhotos({ ...photos, [i]: uri });
-  };
-
   const totalSets = session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0);
   const muscles = setsPerMuscle(
     session.slots.map((s, i) => ({ exercise: nameOf(i), sets: targetFor(s, week).sets })),
@@ -131,7 +127,7 @@ export default function Preview() {
             return (
               <View key={i} style={styles.row}>
                 <Pressable onPress={() => setMenu(i)} accessibilityLabel={`How to: ${nameOf(i)}`}>
-                  <ExerciseThumb key={`${nameOf(i)}:${photos[i] ?? ''}`} exercise={nameOf(i)} size={56} />
+                  <ExerciseThumb exercise={nameOf(i)} size={56} />
                 </Pressable>
                 <Pressable style={{ flex: 1 }} onPress={() => setMenu(i)}>
                   <Text style={T.bodyStrong} numberOfLines={2}>
@@ -174,12 +170,10 @@ export default function Preview() {
           visible
           name={nameOf(menu)}
           unit={unitOf(nameOf(menu))}
-          photo={photos[menu] ?? null}
           alternatives={[session.slots[menu].exercise, ...(session.slots[menu].alts ?? [])].filter((a) => a !== nameOf(menu))}
           machine={machines[menu] ?? ''}
           onMachine={(m) => pickMachine(menu, m)}
           onUnit={(u) => setUnit(nameOf(menu), u)}
-          onPhoto={() => snap(menu)}
           onSwap={(n) => swap(menu, n)}
           onClose={() => setMenu(null)}
         />

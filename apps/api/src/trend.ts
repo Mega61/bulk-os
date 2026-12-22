@@ -34,14 +34,19 @@ export function ema(points: Point[], alpha = 0.1): (Point & { trend: number })[]
   return out;
 }
 
-/** kg/week from the trend over the last `days` days (null if not enough data). */
-export function weeklyRate(series: (Point & { trend: number })[], days = 21): number | null {
-  if (series.length < 2) return null;
-  const last = series[series.length - 1];
-  const cutoff = Date.parse(last.day) - days * DAY;
-  const first = series.find((p) => Date.parse(p.day) >= cutoff);
-  if (!first || first === last) return null;
-  const span = (Date.parse(last.day) - Date.parse(first.day)) / DAY;
-  if (span < 7) return null;
-  return Math.round(((last.trend - first.trend) / span) * 7 * 100) / 100;
+/**
+ * kg/week: the slope of a straight line through the last `days` days of weigh-ins. Null until they span
+ * two weeks: day-to-day water swings of ±0.5 kg make anything shorter noise (and the EMA lags, so its
+ * first-to-last difference isn't a rate).
+ */
+export function weeklyRate(series: Point[], days = 28): number | null {
+  const last = series.at(-1);
+  if (!last) return null;
+  const end = Date.parse(last.day);
+  const pts = series.map((p) => ({ x: (Date.parse(p.day) - end) / DAY, y: p.weight })).filter((p) => p.x >= -days);
+  if (pts.length < 6 || -pts[0].x < 13) return null;
+  const mx = pts.reduce((n, p) => n + p.x, 0) / pts.length;
+  const my = pts.reduce((n, p) => n + p.y, 0) / pts.length;
+  const slope = pts.reduce((n, p) => n + (p.x - mx) * (p.y - my), 0) / pts.reduce((n, p) => n + (p.x - mx) ** 2, 0);
+  return Math.round(slope * 7 * 100) / 100;
 }

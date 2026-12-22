@@ -19,8 +19,14 @@ export function todayIso(now = new Date()) {
 export function blockWeek(now = new Date()) {
   const start = localDate(BLOCK.start);
   const today = localDate(todayIso(now));
-  const w = Math.floor((today.getTime() - start.getTime()) / DAY / 7) + 1;
+  const w = Math.floor(Math.round((today.getTime() - start.getTime()) / DAY) / 7) + 1;
   return Math.min(Math.max(w, 1), BLOCK.weeks);
+}
+
+/** The last week of the block is behind us: time to start the next one. */
+export function blockOver(now = new Date()) {
+  const [y, m, d] = BLOCK.start.split('-').map(Number);
+  return localDate(todayIso(now)) >= new Date(y, m - 1, d + BLOCK.weeks * 7);
 }
 
 export function weekRule(week: number) {

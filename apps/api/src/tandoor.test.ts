@@ -32,6 +32,8 @@ test('toGrams: mass, food conversion, generic conversion, volume fallback, unkno
   assert.deepEqual(toGrams({ amount: 2, unit: scoop, food: { id: 9, name: 'Whey' } }, conv), { grams: 60, approx: false });
   assert.deepEqual(toGrams({ amount: 1, unit: cup, food: { id: 7, name: 'Milk' } }, conv), { grams: 236.6, approx: true });
   assert.deepEqual(toGrams({ amount: 2, unit: { id: 13, name: 'uds.' }, food: chia }, conv), { grams: null, approx: false });
+  assert.deepEqual(toGrams({ amount: 3, unit: { id: 14, name: 'dientes' }, food: { id: 8, name: 'Ajo' } }, conv), { grams: 15, approx: true });
+  assert.deepEqual(toGrams({ amount: 2, unit: { id: 13, name: 'uds.' }, food: { id: 6, name: 'Huevos' } }, conv), { grams: 100, approx: true });
 });
 
 test('summarize totals known ingredients and lists the rest', () => {
@@ -46,6 +48,7 @@ test('summarize totals known ingredients and lists the rest', () => {
           ingredients: [
             { food: chia, unit: g, amount: 40 },
             { food: { id: 5, name: 'Leche' }, unit: g, amount: 300 },
+            { food: { ...chia, id: 8, name: 'Granola' }, unit: g, amount: 0 }, // never filled in
             { food: { id: 6, name: 'Sal' }, unit: { id: 15, name: 'Pizca' }, amount: 1 },
           ],
         },
@@ -56,7 +59,8 @@ test('summarize totals known ingredients and lists the rest', () => {
   assert.equal(r.batch, true);
   assert.equal(Math.round(r.total.kcal), 194);
   assert.equal(r.raw_g, 340);
-  assert.deepEqual(r.missing, ['Leche']);
+  assert.deepEqual(r.missing, ['Leche', 'Granola']);
+  assert.deepEqual(r.no_grams, ['Granola']);
 });
 
 test('fold makes search accent- and case-insensitive', () => {

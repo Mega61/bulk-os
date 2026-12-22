@@ -1,13 +1,16 @@
-import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
 import type { SetRow } from '@/store/db';
+import { machinesFor } from '@/store/machines';
 
-import { Button, RirPicker, Stepper } from './kit';
-import { C, S, T } from './theme';
+import { Button, Chip, RirPicker, Stepper } from './kit';
+import { Sheet } from './Sheet';
+import { S, T } from './theme';
 
-export type SetEdit = { weight_kg: number; reps: number; rir: number | null; unit: Unit; weight_in: number };
+export type SetEdit = { weight_kg: number; reps: number; rir: number | null; unit: Unit; weight_in: number; machine?: string };
 
 /** Fix a logged set: weight, unit, reps, RIR, or delete it. Mount with key={set.id}. */
 export function SetEditSheet({
@@ -25,6 +28,12 @@ export function SetEditSheet({
   const [weight, setWeight] = useState(String(set.unit === 'lb' && set.weight_in != null ? set.weight_in : showKg(set.weight_kg, set.unit ?? 'kg')));
   const [reps, setReps] = useState(String(set.reps));
   const [rir, setRir] = useState<number | null>(set.rir);
+  const db = useSQLiteContext();
+  const [machine, setMachine] = useState(set.machine ?? '');
+  const [machines, setMachines] = useState<string[]>([]);
+  useEffect(() => {
+    machinesFor(db, set.exercise).then(setMachines);
+  }, [db, set.exercise]);
 
   const w = parseFloat(weight.replace(',', '.'));
   const r = parseInt(reps, 10);
@@ -32,10 +41,8 @@ export function SetEditSheet({
   const step = stepFor(Number.isNaN(w) ? 0 : w, unit);
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <Pressable style={styles.scrim} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={() => {}}>
-          <View style={styles.handle} />
+    <Sheet onClose={onClose}>
+      <ScrollView keyboardShouldPersistTaps="handled">
           <Text style={T.title} numberOfLines={1}>
             {set.exercise}
           </Text>
@@ -55,24 +62,28 @@ export function SetEditSheet({
           <View style={{ marginTop: S.md }}>
             <RirPicker value={rir} onChange={setRir} compact />
           </View>
+          {machines.length ? (
+            <View style={styles.machines}>
+              {['', ...machines].map((m) => (
+                <Chip key={m || 'usual'} label={m || 'Usual'} selected={m === machine} onPress={() => setMachine(m)} />
+              ))}
+            </View>
+          ) : null}
           <Button
             label="Save"
             icon="check-bold"
             size="lg"
             disabled={!valid}
             style={{ marginTop: S.xl }}
-            onPress={() => onSave({ weight_kg: Math.round(toKg(w, unit) * 100) / 100, reps: r, rir, unit, weight_in: w })}
+            onPress={() => onSave({ weight_kg: Math.round(toKg(w, unit) * 100) / 100, reps: r, rir, unit, weight_in: w, machine })}
           />
           <Button label="Delete set" kind="outline" size="lg" icon="delete-outline" style={{ marginTop: S.sm }} onPress={onDelete} />
-        </Pressable>
-      </Pressable>
-    </Modal>
+      </ScrollView>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: '#000000A6', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: S.xl, paddingTop: S.md, paddingBottom: 48 },
-  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: S.lg },
+  machines: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
   entry: { flexDirection: 'row', gap: S.md, marginTop: S.lg },
 });

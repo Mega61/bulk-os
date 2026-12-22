@@ -93,6 +93,28 @@ export function per100(food: TFood | null): Macros | null {
   return out;
 }
 
+// "2 dientes de ajo", "1 huevo": edible grams of one piece, for lines counted in pieces (marked approximate).
+const PIECE_UNIT = /^(un|uds?|unid|unidad(es)?|dientes?|piezas?|piece|scoops?)\.?$/i;
+const PIECE_G: [RegExp, number][] = [
+  [/\bajos?\b/, 5],
+  [/\bhuevos?\b/, 50],
+  [/\bcebollas?\b/, 110],
+  [/\btomates? cherr/, 15],
+  [/\btomates?\b/, 120],
+  [/\bplatanos?\b/, 180],
+  [/\b(bananos?|banana)\b/, 110],
+  [/\baguacates?\b/, 200],
+  [/\b(limon|limones)\b/, 60],
+  [/\bpapas? criollas?\b/, 40],
+  [/\bpapas?\b/, 170],
+  [/\bproteina\b|\bwhey\b/, 30],
+];
+function pieceGrams(unit: string, food: string) {
+  if (!PIECE_UNIT.test(unit.trim())) return null;
+  const name = fold(food);
+  return PIECE_G.find(([re]) => re.test(name))?.[1] ?? null;
+}
+
 /** Grams for an ingredient line: mass units directly, then a food-specific conversion, then a generic one, then volume at 1 g/ml. */
 export function toGrams(ing: Pick<TIngredient, 'amount' | 'unit' | 'food'>, conversions: TConversion[]): { grams: number | null; approx: boolean } {
   const k = unitKey(ing.unit);
@@ -108,6 +130,8 @@ export function toGrams(ing: Pick<TIngredient, 'amount' | 'unit' | 'food'>, conv
     }
   }
   if (VOLUME_ML[k]) return { grams: ing.amount * VOLUME_ML[k], approx: true };
+  const piece = pieceGrams(ing.unit?.name ?? '', ing.food?.name ?? '');
+  if (piece) return { grams: ing.amount * piece, approx: true };
   return { grams: null, approx: false };
 }
 
@@ -128,8 +152,11 @@ export type Recipe = {
   ingredients: Ingredient[];
   total: Macros; // whole recipe, from the ingredients that have both grams and nutrition
   raw_g: number; // sum of known ingredient grams (before cooking)
-  missing: string[]; // ingredients left out of the total
+  missing: string[]; // ingredients left out of the total (no nutrition or no amount)
+  no_grams: string[]; // the ones whose amount was never filled in
 };
+
+const FREE = /^(sal|agua|pimienta( negra| blanca)?|paprika|oregano( en polvo)?|cilantro|pe?rejil|laurel|comino|canela|bicarbonato de sodio|bolsa de sal)$/;
 
 export function summarize(r: TRecipe, conversions: TConversion[]): Recipe {
   const ingredients: Ingredient[] = r.steps
@@ -142,11 +169,19 @@ export function summarize(r: TRecipe, conversions: TConversion[]): Recipe {
   const total = { ...ZERO };
   let raw = 0;
   const missing: string[] = [];
+  const no_grams: string[] = [];
   for (const i of ingredients) {
     if (i.grams != null) raw += i.grams;
-    if (i.grams == null || !i.per100) {
-      // A pinch of salt is not worth flagging.
-      if (!(i.grams == null && i.unit && /pizca/i.test(i.unit))) missing.push(i.name);
+    // Salt, water and spices don't change the total: never worth flagging.
+    if (FREE.test(fold(i.name)) || (i.unit && /pizca/i.test(i.unit))) {
+      if (!i.grams || !i.per100) continue;
+    } else if (!i.grams) {
+      // Saved with an amount of 0: counting it as nothing would make the recipe look light.
+      if (!no_grams.includes(i.name)) no_grams.push(i.name);
+      continue;
+    }
+    if (!i.per100) {
+      if (!missing.includes(i.name)) missing.push(i.name);
       continue;
     }
     for (const k of Object.keys(total) as (keyof Macros)[]) total[k] += (i.per100[k] * i.grams) / 100;
@@ -159,7 +194,8 @@ export function summarize(r: TRecipe, conversions: TConversion[]): Recipe {
     ingredients,
     total,
     raw_g: raw,
-    missing,
+    missing: [...missing, ...no_grams],
+    no_grams,
   };
 }
 
@@ -284,7 +320,7 @@ export function tandoorRoutes(app: Hono<AppEnv>) {
       properties_food_unit: { name: 'g' },
       properties: (Object.keys(ids) as (keyof Macros)[]).map((k) => ({ property_type: ids[k], property_amount: b.per100[k] })),
     };
-    const same = (await foods()).find((f) => fold(f.name) === fold(b.name));
+    const same = (await foods()).find((f) => fold(f.name).trim() === fold(b.name).trim());
     const food = same
       ? await t<TFood>(`food/${same.id}/`, { method: 'PATCH', body: JSON.stringify(props) })
       : await t<TFood>('food/', { method: 'POST', body: JSON.stringify({ name: b.name, ...props }) });

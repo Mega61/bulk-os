@@ -1,25 +1,30 @@
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { SLOTS, slotFor as guessSlot, slotName, slotsFor, totals, type FoodDef, type Item, type SlotKey, type TrainingDay } from '@/domain/food';
+import { fold, SLOTS, slotFor as guessSlot, slotName, slotsFor, slotStamp, totals, type FoodDef, type Item, type SlotKey, type TrainingDay } from '@/domain/food';
 import { loadTargets, type Targets } from '@/store/api';
-import { analyzePhoto, catalog, deleteMeal, localStamp, mealsOn, saveMeal, syncFood, trainingToday, type Meal } from '@/store/food';
+import { analyzePhoto, deleteMeal, localStamp, mealsOn, saveMeal, today, trainingToday, type Meal } from '@/store/food';
 import { loadRecipes, openBatch, pantry, refreshPantry, saveIngredient, servingItem, type Recipe } from '@/store/recipes';
+import { syncAll } from '@/store/sync';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
-import { ApplyLabelSheet, Busy, LabelSheet, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
+import { FoodForm } from '@/ui/FoodForm';
+import { ApplyLabelSheet, Busy, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
 import { Button, Icon, ProgressBar } from '@/ui/kit';
 import { CookSheet, RecipeEditor, RecipesSheet } from '@/ui/RecipeSheets';
 import { pickPhoto, snap } from '@/ui/snap';
 import { C, F, R, S, T } from '@/ui/theme';
+import { DayStepper } from '@/ui/WhenRow';
+
+const sentence = (e: unknown) => (e as Error).message.replace(/\.?$/, '.');
 
 type Flow =
   | { kind: 'busy'; label: string }
-  | { kind: 'meal'; draft: MealDraft; error?: string; pickFirst?: boolean }
+  | { kind: 'meal'; draft: MealDraft; error?: string; undated?: boolean; pickFirst?: boolean; rev?: number }
   | { kind: 'quick'; slot: SlotKey }
-  | { kind: 'label'; guess: FoodDef }
+  | { kind: 'label'; guess: Partial<FoodDef>; error?: string }
   | { kind: 'recipes' }
   | { kind: 'recipe'; recipe: Recipe | null }
   | { kind: 'cook'; recipe: Recipe }
@@ -28,15 +33,6 @@ type Flow =
 
 const r0 = (n: number) => Math.round(n);
 
-/** Prefer your scanned labels over the model's generic per-100 g guess when the names match. */
-async function preferLabels(db: ReturnType<typeof useSQLiteContext>, items: Item[]) {
-  const mine = (await catalog(db)).filter((f) => f.source === 'label');
-  return items.map((i) => {
-    const hit = mine.find((f) => f.name.toLowerCase().includes(i.name.toLowerCase()) || i.name.toLowerCase().includes(f.name.toLowerCase()));
-    return hit ? { ...i, name: hit.name, kcal: hit.kcal, protein_g: hit.protein_g, carbs_g: hit.carbs_g, fat_g: hit.fat_g } : { ...i, grams: Math.round(i.grams) };
-  });
-}
-
 export default function Food() {
   const db = useSQLiteContext();
   const { slot: slotParam } = useLocalSearchParams<{ slot?: SlotKey }>();
@@ -44,88 +40,133 @@ export default function Food() {
   const [meals, setMeals] = useState<Meal[]>([]);
   const [flow, setFlow] = useState<Flow>(null);
   const [training, setTraining] = useState<TrainingDay>({ trained: false });
-  const slotFor = () => guessSlot(new Date(), training);
+  const [day, setDay] = useState(today());
+  const isToday = day === today();
   const daySlots = slotsFor(training);
   const handledSlot = useRef<string | undefined>(undefined);
+  // Closing the "reading…" sheet cancels: a late answer must not pop a sheet open again.
+  const reading = useRef(0);
+  const close = () => {
+    reading.current++;
+    setFlow(null);
+  };
 
   const reload = useCallback(async () => {
-    setMeals(await mealsOn(db));
-    setTraining(await trainingToday(db));
-  }, [db]);
+    setMeals(await mealsOn(db, day));
+    setTraining(await trainingToday(db, day));
+  }, [db, day]);
+
+  useFocusEffect(
+    useCallback(() => {
+      reload();
+    }, [reload]),
+  );
+  // Left open overnight, "today" is yesterday: follow the calendar when the app comes back.
+  useEffect(() => {
+    let was = today();
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active' || today() === was) return;
+      setDay((d) => (d === was ? today() : d));
+      was = today();
+    });
+    return () => sub.remove();
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       loadTargets(db).then((r) => setT(r.targets));
-      reload();
-      // The shared pantry (labels either of you scanned) for food search and photo matching.
+      // Shared pantry and recipes, for the food search and photo matching.
       refreshPantry(db).catch(() => {});
+      loadRecipes(db).catch(() => {});
       // From a meal reminder: jump straight to quick add for that meal.
       if (slotParam && handledSlot.current !== slotParam && SLOTS.some((s) => s.key === slotParam)) {
         handledSlot.current = slotParam;
+        setDay(today());
         setFlow({ kind: 'quick', slot: slotParam });
       }
-    }, [db, reload, slotParam]),
+    }, [db, slotParam]),
   );
 
-  const day = totals(meals.flatMap((m) => m.items));
+  const sum = totals(meals.flatMap((m) => m.items));
   const logged = new Set(meals.map((m) => m.slot));
   const now = new Date();
-  const next = daySlots.find((s) => s.remind && s.key !== 'snack' && !logged.has(s.key) && s.hour * 60 + s.minute >= now.getHours() * 60 + now.getMinutes() - 60);
+  const next = isToday
+    ? daySlots.find((s) => s.remind && s.key !== 'snack' && !logged.has(s.key) && s.hour * 60 + s.minute >= now.getHours() * 60 + now.getMinutes() - 60)
+    : undefined;
 
+  /** Slot and time for something logged now: this moment today, or the first meal still missing on a past day. */
+  const start = (): { slot: SlotKey; eaten_at: string } => {
+    if (isToday) return { slot: guessSlot(new Date(), training), eaten_at: localStamp() };
+    const slot = (['breakfast', 'lunch', 'dinner'] as const).find((k) => !logged.has(k)) ?? 'snack';
+    return { slot, eaten_at: slotStamp(day, slot) };
+  };
+  const draft = (d: Partial<MealDraft>): MealDraft => ({ ...start(), note: null, source: 'manual', photo_uri: null, items: [], ...d });
+  const at = (slot: SlotKey) => (isToday ? { slot } : { slot, eaten_at: slotStamp(day, slot) });
+
+  const sync = () => {
+    syncAll(db).catch(() => {});
+  };
   const afterChange = async () => {
     await reload();
+    sync();
     await scheduleMealReminders(db);
     await refreshSurfaces(db);
-    syncFood(db).catch(() => {});
   };
 
   const save = async (m: MealDraft) => {
     setFlow(null);
     await saveMeal(db, m);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    // Show the day it went to, so a meal logged for yesterday doesn't seem to vanish.
+    setDay(m.eaten_at.slice(0, 10));
     await afterChange();
   };
 
-  // From the gallery the meal is logged when the photo was taken (EXIF), e.g. lunch snapped with the camera app.
-  const photoMeal = async (from: 'camera' | 'gallery') => {
-    const shot = from === 'camera' ? { uri: await snap('meals'), takenAt: null } : await pickPhoto('meals');
-    const uri = shot?.uri;
-    if (!uri) return;
-    const at = shot.takenAt ?? new Date();
-    const base: MealDraft = { eaten_at: localStamp(at), slot: guessSlot(at, training), note: null, source: 'photo', photo_uri: uri, items: [] };
+  /** Read a plate photo into a draft. Your own foods win over the model's generic numbers; its grams stay. */
+  const readPlate = async (base: MealDraft, hint = '', undated = false) => {
+    const mine = ++reading.current;
     setFlow({ kind: 'busy', label: 'Reading your plate…' });
     try {
-      // Refresh recipes in the background so new ones are recognisable next time; use what's cached now.
-      loadRecipes(db).catch(() => {});
       const own = await pantry(db);
-      const guess = await analyzePhoto(uri, 'meal', '', own.map((p) => p.name));
-      // The model named one of your foods → use its label/recipe numbers, keep its grams.
-      const items: Item[] = [];
-      const loose: Item[] = [];
-      for (const { match, ...i } of guess.items) {
-        const hit = match ? own.find((p) => p.name.toLowerCase() === match.toLowerCase()) : undefined;
-        if (hit) items.push({ name: hit.name, grams: Math.round(i.grams), ...hit.per100 });
-        else loose.push(i);
-      }
-      setFlow({ kind: 'meal', draft: { ...base, items: [...items, ...(await preferLabels(db, loose))] } });
+      const guess = await analyzePhoto(base.photo_uri!, 'meal', hint, own.map((p) => p.name));
+      if (mine !== reading.current) return;
+      const items: Item[] = guess.items.map(({ match, ...i }) => {
+        const hit = own.find((p) => fold(p.name) === fold(match || i.name));
+        const grams = Math.round(i.grams);
+        return hit ? { name: hit.name, grams, ...hit.per100 } : { ...i, grams };
+      });
+      setFlow({ kind: 'meal', draft: { ...base, items }, undated, rev: mine, error: items.length ? undefined : 'No food found in this photo.' });
     } catch (e) {
-      setFlow({ kind: 'meal', draft: base, error: `${(e as Error).message}. Add the foods by hand.` });
+      if (mine !== reading.current) return;
+      setFlow({ kind: 'meal', draft: base, undated, rev: mine, error: `${sentence(e)} Try again, or add the foods by hand.` });
     }
   };
 
-  const plate = (f: FoodDef, note: string): MealDraft => ({
-    eaten_at: localStamp(),
-    slot: slotFor(),
-    note,
-    source: 'recipe',
-    photo_uri: null,
-    items: [{ name: f.name, grams: f.serving_g ?? 300, kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g }],
-  });
+  // A gallery photo goes to when it was taken. Without a date (WhatsApp, screenshots) the sheet asks.
+  const photoMeal = async (from: 'camera' | 'gallery') => {
+    if (from === 'camera') {
+      const uri = await snap('meals');
+      if (uri) await readPlate(draft({ source: 'photo', photo_uri: uri }));
+      return;
+    }
+    const shot = await pickPhoto('meals');
+    if (!shot) return;
+    const taken = shot.takenAt;
+    const when = taken ? { eaten_at: localStamp(taken), slot: guessSlot(taken, await trainingToday(db, localStamp(taken).slice(0, 10))) } : {};
+    await readPlate(draft({ source: 'photo', photo_uri: shot.uri, ...when }), '', !taken);
+  };
+
+  const plate = (f: FoodDef, note: string) =>
+    draft({
+      note,
+      source: 'recipe',
+      items: [{ name: f.name, grams: f.serving_g ?? 300, kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g }],
+    });
 
   // Servings recipe → one serving; batch → a plate from the batch in the fridge, or weigh a new batch.
   const useRecipe = async (r: Recipe) => {
     if (!r.batch) {
-      setFlow({ kind: 'meal', draft: { eaten_at: localStamp(), slot: slotFor(), note: r.name, source: 'recipe', photo_uri: null, items: [servingItem(r)] } });
+      setFlow({ kind: 'meal', draft: draft({ note: r.name, source: 'recipe', items: [servingItem(r)] }) });
       return;
     }
     const open = await openBatch(db, r);
@@ -135,28 +176,32 @@ export default function Food() {
   const scanLabel = async () => {
     const uri = await snap('labels');
     if (!uri) return;
+    const mine = ++reading.current;
     setFlow({ kind: 'busy', label: 'Reading the label…' });
     try {
-      setFlow({ kind: 'label', guess: await analyzePhoto(uri, 'label') });
+      const guess = await analyzePhoto(uri, 'label');
+      if (mine === reading.current) setFlow({ kind: 'label', guess });
     } catch (e) {
-      setFlow({ kind: 'label', guess: { name: '', kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0 } });
-      console.warn('label', e);
+      if (mine === reading.current) setFlow({ kind: 'label', guess: {}, error: `${sentence(e)} Scan it again or type it in.` });
     }
   };
 
   return (
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.page}>
+        <View style={{ marginBottom: S.md, marginHorizontal: -S.md }}>
+          <DayStepper day={day} onChange={setDay} big />
+        </View>
         <View style={styles.barHead}>
-          <Text style={T.display}>{r0(day.protein_g)}</Text>
+          <Text style={T.display}>{r0(sum.protein_g)}</Text>
           <Text style={[T.title, { color: C.muted }]}> / {t?.protein_g ?? '–'} g protein</Text>
         </View>
-        <ProgressBar value={day.protein_g} total={t?.protein_g ?? 120} />
+        <ProgressBar value={sum.protein_g} total={t?.protein_g ?? 120} />
         <View style={[styles.barHead, { marginTop: S.md }]}>
-          <Text style={[T.title]}>{r0(day.kcal).toLocaleString('en-US')}</Text>
+          <Text style={[T.title]}>{r0(sum.kcal).toLocaleString('en-US')}</Text>
           <Text style={[T.body, { color: C.muted }]}> / {t?.kcal.toLocaleString('en-US') ?? '–'} kcal</Text>
         </View>
-        <ProgressBar value={day.kcal} total={t?.kcal ?? 2000} />
+        <ProgressBar value={sum.kcal} total={t?.kcal ?? 2000} />
         {next ? (
           <Text style={[T.label, { marginTop: S.md }]}>
             Next: {next.name} at {String(next.hour).padStart(2, '0')}:{String(next.minute).padStart(2, '0')}
@@ -169,7 +214,7 @@ export default function Food() {
           <Button label="Gallery" icon="image-outline" size="lg" kind="tonal" onPress={() => photoMeal('gallery')} />
         </View>
         <View style={styles.actions}>
-          <Button label="Quick add" kind="tonal" icon="lightning-bolt" style={{ flex: 1 }} onPress={() => setFlow({ kind: 'quick', slot: slotFor() })} />
+          <Button label="Quick add" kind="tonal" icon="lightning-bolt" style={{ flex: 1 }} onPress={() => setFlow({ kind: 'quick', slot: start().slot })} />
           <Button label="Scan label" kind="outline" icon="barcode-scan" style={{ flex: 1 }} onPress={scanLabel} />
         </View>
         <Button label="Recipes" kind="outline" icon="chef-hat" style={{ marginTop: S.sm }} onPress={() => setFlow({ kind: 'recipes' })} />
@@ -197,18 +242,20 @@ export default function Food() {
           {!meals.length ? (
             <View style={styles.empty}>
               <Icon name="food-outline" color={C.muted} />
-              <Text style={[T.body, { color: C.muted, flex: 1 }]}>Nothing logged today. Snap your next plate or quick-add a default meal.</Text>
+              <Text style={[T.body, { color: C.muted, flex: 1 }]}>{isToday ? 'Nothing logged today. Snap your next plate or quick-add a meal.' : 'Nothing logged this day. Quick add can repeat a recent meal.'}</Text>
             </View>
           ) : null}
         </View>
       </ScrollView>
 
-      {flow?.kind === 'busy' ? <Busy label={flow.label} onClose={() => setFlow(null)} /> : null}
+      {flow?.kind === 'busy' ? <Busy label={flow.label} onClose={close} /> : null}
       {flow?.kind === 'meal' ? (
         <MealSheet
-          key={flow.draft.id ?? flow.draft.eaten_at}
+          key={`${flow.draft.id ?? flow.draft.eaten_at}:${flow.rev ?? 0}`}
           draft={flow.draft}
           error={flow.error}
+          undated={flow.undated}
+          onReread={(d, hint) => readPlate(d, hint)}
           pickFirst={flow.pickFirst}
           slots={daySlots}
           onSave={save}
@@ -229,16 +276,17 @@ export default function Food() {
           slot={flow.slot}
           onClose={() => setFlow(null)}
           onBlank={() =>
-            setFlow({ kind: 'meal', pickFirst: true, draft: { eaten_at: localStamp(), slot: flow.slot, note: null, source: 'manual', photo_uri: null, items: [] } })
+            setFlow({ kind: 'meal', pickFirst: true, draft: draft(at(flow.slot)) })
           }
           onPick={(tpl) =>
-            setFlow({ kind: 'meal', draft: { eaten_at: localStamp(), slot: flow.slot, note: tpl.name, source: 'template', photo_uri: null, items: tpl.items } })
+            setFlow({ kind: 'meal', draft: draft({ ...at(flow.slot), note: tpl.name, source: 'template', items: tpl.items }) })
           }
         />
       ) : null}
       {flow?.kind === 'apply' ? (
         <ApplyLabelSheet
           food={flow.food}
+          day={day}
           meals={meals}
           onClose={() => setFlow(null)}
           onApply={async (meal, index) => {
@@ -270,21 +318,23 @@ export default function Food() {
           onClose={() => setFlow(null)}
           onCooked={(f) => {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            syncFood(db).catch(() => {});
+            sync();
             setFlow({ kind: 'meal', draft: plate(f, flow.recipe.name) });
           }}
         />
       ) : null}
       {flow?.kind === 'label' ? (
-        <LabelSheet
-          guess={flow.guess}
+        <FoodForm
+          food={flow.guess}
+          title="Per 100 g, from the label"
+          error={flow.error}
           onClose={() => setFlow(null)}
           onSave={async (f) => {
+            // Scanned after eating: offer to swap it into a meal already logged. Closes right away; saving is local.
+            setFlow(meals.length ? { kind: 'apply', food: f } : null);
             await saveIngredient(db, f); // your foods + the shared pantry, so the other phone sees it
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            syncFood(db).catch(() => {});
-            // Scanned after eating: offer to swap it into a meal already logged today.
-            setFlow(meals.length ? { kind: 'apply', food: f } : null);
+            sync();
           }}
         />
       ) : null}

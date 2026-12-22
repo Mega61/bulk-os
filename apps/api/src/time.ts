@@ -8,3 +8,6 @@ export function local(ts: string | null) {
   if (!ts) return ts;
   return /(Z|[+-]\d{2}:?\d{2})$/.test(ts) ? ts : `${ts}${OFFSET}`;
 }
+
+/** Zone for turning stored instants back into the phone's wall clock. */
+export const ZONE = 'America/Bogota';

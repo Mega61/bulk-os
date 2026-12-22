@@ -5,7 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 
 import { CARDIO, FIELD, whenNote, whenOf, type CardioField, type CardioKind, type CardioPlan, type CardioWhen } from '@/domain/cardio';
 import type { CardioRow } from '@/store/db';
-import { getMeta, setMeta } from '@/store/api';
+import { getMeta, markDeleted, setMeta } from '@/store/meta';
 import { rememberCardio } from '@/store/cardioPlan';
 
 import { Button, Chip, Stepper, type IconName } from './kit';
@@ -193,8 +193,7 @@ export function CardioSheet({
                 onPress={async () => {
                   await db.runAsync('DELETE FROM cardio WHERE id = ?', editing.id);
                   // The server keys cardio by id + created_at; tell it on the next sync.
-                  const gone: string[] = JSON.parse((await getMeta(db, 'cardio_deleted')) ?? '[]');
-                  await setMeta(db, 'cardio_deleted', JSON.stringify([...gone, `${editing.id}:${editing.created_at}`]));
+                  await markDeleted(db, 'cardio_deleted', [editing.client_id ?? `${editing.id}:${editing.created_at}`]);
                   onSaved();
                   onClose();
                 }}

@@ -168,7 +168,7 @@ export function personRoutes(app: Hono<AppEnv>) {
       .parse(await c.req.json());
     const cols = Object.keys(b);
     if (cols.length) {
-      await pool.query(`UPDATE person SET ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [
+      await pool.query(`UPDATE person SET ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')}${b.kcal ? ', kcal_changed_at = now()' : ''} WHERE id = $1`, [
         me(c),
         ...Object.values(b),
       ]);

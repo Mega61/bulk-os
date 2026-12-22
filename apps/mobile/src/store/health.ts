@@ -130,6 +130,45 @@ async function sleeps(from: Date, to: Date): Promise<Sleep[]> {
   return out;
 }
 
+/**
+ * Last night in one figure. The watch splits a night when you get up: blocks less than 3 hours apart are
+ * the same night, an afternoon nap isn't.
+ */
+export function mergeNight(blocks: Sleep[]): Sleep | null {
+  const main = [...blocks].sort((a, b) => b.asleep_min - a.asleep_min)[0];
+  if (!main) return null;
+  const t = (s: string) => new Date(s).getTime();
+  const night = [main];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    const from = Math.min(...night.map((s) => t(s.start_at)));
+    const to = Math.max(...night.map((s) => t(s.end_at)));
+    for (const b of blocks) {
+      // Two apps reporting the same hours overlap: count them once.
+      if (night.includes(b) || (t(b.start_at) < to && t(b.end_at) > from)) continue;
+      if (Math.min(Math.abs(t(b.start_at) - to), Math.abs(from - t(b.end_at))) > 3 * 3_600_000) continue;
+      night.push(b);
+      grew = true;
+      break;
+    }
+  }
+  if (night.length === 1) return main;
+  const sum = (k: 'deep_min' | 'light_min' | 'rem_min' | 'awake_min') => (night.some((s) => s[k] != null) ? night.reduce((n, s) => n + (s[k] ?? 0), 0) : null);
+  const hr = night.map((s) => s.hr_min).filter((n): n is number => n != null);
+  return {
+    ...main,
+    start_at: night.reduce((a, s) => (t(s.start_at) < t(a) ? s.start_at : a), main.start_at),
+    end_at: night.reduce((a, s) => (t(s.end_at) > t(a) ? s.end_at : a), main.end_at),
+    asleep_min: night.reduce((n, s) => n + s.asleep_min, 0),
+    deep_min: sum('deep_min'),
+    light_min: sum('light_min'),
+    rem_min: sum('rem_min'),
+    awake_min: sum('awake_min'),
+    hr_min: hr.length ? Math.min(...hr) : null,
+  };
+}
+
 /** Read Health Connect and push it to the server: 90 days the first time, then the last 3 (late watch syncs). */
 export async function syncHealth(db: SQLiteDatabase): Promise<HealthSummary | null> {
   if (!(await healthConnected())) return null;
@@ -159,7 +198,7 @@ export async function syncHealth(db: SQLiteDatabase): Promise<HealthSummary | nu
   }
 
   const key = dayKey(today);
-  const night = sleep.filter((s) => s.wake_day === key).sort((a, b) => b.asleep_min - a.asleep_min)[0] ?? null;
+  const night = mergeNight(sleep.filter((s) => s.wake_day === key));
   const summary = { night, today: days.find((d) => d.day === key) ?? null, synced_at: new Date().toISOString() };
   await setMeta(db, 'health_summary', JSON.stringify(summary));
   return summary;

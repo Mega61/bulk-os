@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { DEMOS } from '@/domain/demos';
-import { latestPhoto } from '@/store/photos';
+import { currentMachine } from '@/store/machines';
+import { latestPhoto, usePhotosVersion } from '@/store/photos';
 
 import { Icon } from './kit';
 import { C, R } from './theme';
@@ -32,17 +33,20 @@ const styles = StyleSheet.create({
   box: { overflow: 'hidden', borderRadius: R.md, backgroundColor: C.surface2 },
 });
 
-/** Your machine photo if you took one, else the demo's first frame; reloads whenever the exercise changes. */
+/** Your photo of the machine in use, else the demo's first frame. Follows machine and photo changes. */
 export function ExerciseThumb({ exercise, size = 56, style }: { exercise: string; size?: number; style?: StyleProp<ViewStyle> }) {
   const db = useSQLiteContext();
+  const version = usePhotosVersion();
   const [photo, setPhoto] = useState<{ for: string; uri: string | null } | null>(null);
   useEffect(() => {
     let live = true;
-    latestPhoto(db, exercise).then((uri) => live && setPhoto({ for: exercise, uri }));
+    currentMachine(db, exercise)
+      .then((m) => latestPhoto(db, exercise, m))
+      .then((uri) => live && setPhoto({ for: exercise, uri }));
     return () => {
       live = false;
     };
-  }, [db, exercise]);
+  }, [db, exercise, version]);
   const box = [styles.box, { width: size, height: size, borderRadius: R.sm }, style];
   const uri = photo?.for === exercise ? photo.uri : null;
   if (uri) return <Image source={{ uri }} style={box as StyleProp<ImageStyle>} contentFit="cover" />;
