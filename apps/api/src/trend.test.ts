@@ -23,10 +23,18 @@ test('ema smooths and scales over gaps', () => {
   assert.ok(s[2].trend > 64.5 && s[2].trend < 65); // 10-day gap moves it much further
 });
 
-test('weeklyRate needs at least a week of span', () => {
-  const s = ema([
-    { day: '2026-12-01', weight: 64 },
-    { day: '2026-12-03', weight: 64.2 },
-  ]);
-  assert.equal(weeklyRate(s), null);
+const daily = (n: number, w: (i: number) => number) =>
+  Array.from({ length: n }, (_, i) => ({ day: new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10), weight: w(i) }));
+
+test('weeklyRate waits for two weeks of weigh-ins', () => {
+  assert.equal(weeklyRate([]), null);
+  assert.equal(weeklyRate(daily(9, () => 62)), null);
+  assert.equal(weeklyRate(daily(14, () => 62)), 0);
+});
+
+test('weeklyRate is the slope of the weigh-ins, whatever happened before the window', () => {
+  assert.equal(weeklyRate(daily(21, (i) => 62 + i * 0.03)), 0.21);
+  // An old, heavier reading months earlier must not read as a loss (the EMA difference did).
+  const old = [{ day: '2026-10-01', weight: 65 }, ...daily(21, (i) => 62 + i * 0.03)];
+  assert.equal(weeklyRate(old), 0.21);
 });

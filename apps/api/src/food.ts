@@ -1,9 +1,9 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 
-import { pool } from './db.js';
+import { attempt, pool, tx, validRows, type Failure } from './db.js';
 import { me, type AppEnv } from './people.js';
-import { local } from './time.js';
+import { local, ZONE } from './time.js';
 
 // Vision provider: Gemini via the plain generateContent REST call. The model only lists what it
 // sees (items, grams, typical macros per 100 g); the phone does the arithmetic and the user confirms.
@@ -48,6 +48,10 @@ const LABEL_PROMPT = `This is a nutrition facts label (tabla nutricional) of a f
 Return the product name (brand + product if visible), the serving size in grams if shown, and the values PER 100 g.
 If the label only shows per serving, convert to per 100 g using the serving size. Energy in kcal (not kJ).`;
 
+const ESTIMATE_PROMPT = `Give typical nutrition for a food eaten in Colombia, PER 100 g as it is normally eaten (cooked if it is normally cooked,
+unless the name says raw or it is clearly a dry ingredient). kcal, protein, carbs and fat must be consistent with each other.
+serving_g is one usual portion or piece in grams. Return the name unchanged.`;
+
 const MealOut = z.object({
   items: z.array(
     z.object({
@@ -70,12 +74,13 @@ const LabelOut = z.object({
   fat_g: z.number(),
 });
 
-async function gemini(image: Buffer, mime: string, prompt: string, schema: object) {
+async function gemini(image: { data: Buffer; mime: string } | null, prompt: string, schema: object) {
+  const photo = image ? [{ inline_data: { mime_type: image.mime, data: image.data.toString('base64') } }] : [];
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: image.toString('base64') } }] }],
+      contents: [{ role: 'user', parts: [{ text: prompt }, ...photo] }],
       generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2 },
     }),
     signal: AbortSignal.timeout(45_000),
@@ -89,6 +94,7 @@ async function gemini(image: Buffer, mime: string, prompt: string, schema: objec
 // ---------- sync shapes ----------
 const Food = z.object({
   id: z.number().int(),
+  client_id: z.string().nullable().optional(), // set on rows restored from the server; else id:created_at
   name: z.string(),
   kcal: z.number(),
   protein_g: z.number(),
@@ -116,10 +122,11 @@ const MealItem = z.object({
   fat_g: z.number(),
 });
 const FoodSync = z.object({
-  foods: z.array(Food),
-  meals: z.array(Meal),
-  items: z.array(MealItem),
+  foods: z.array(z.unknown()),
+  meals: z.array(z.unknown()),
+  items: z.array(z.unknown()),
   deleted_meals: z.array(z.string()).default([]),
+  deleted_foods: z.array(z.string()).default([]), // client ids
 });
 
 export function foodRoutes(app: Hono<AppEnv>) {
@@ -147,8 +154,8 @@ export function foodRoutes(app: Hono<AppEnv>) {
     const extra = (hint ? `\nThe user says: "${hint}".` : '') + (kind === 'meal' ? own : '');
     const mime = file.type.startsWith('image/') ? file.type : 'image/jpeg';
     try {
-      if (kind === 'label') return c.json(LabelOut.parse(await gemini(buf, mime, LABEL_PROMPT + extra, LABEL_SCHEMA)));
-      return c.json(MealOut.parse(await gemini(buf, mime, MEAL_PROMPT + extra, MEAL_SCHEMA)));
+      if (kind === 'label') return c.json(LabelOut.parse(await gemini({ data: buf, mime }, LABEL_PROMPT + extra, LABEL_SCHEMA)));
+      return c.json(MealOut.parse(await gemini({ data: buf, mime }, MEAL_PROMPT + extra, MEAL_SCHEMA)));
     } catch (e) {
       console.error('food/analyze', e);
       return c.json({ error: 'could not read the photo' }, 502);
@@ -156,50 +163,86 @@ export function foodRoutes(app: Hono<AppEnv>) {
   });
 
   // The phone is the source of truth: meals are upserted and their items replaced as a whole.
+  // Rows are saved one by one; a bad one is reported in `failed` and doesn't block the rest.
   app.post('/v1/sync/food', async (c) => {
-    const body = FoodSync.parse(await c.req.json());
+    const raw = FoodSync.parse(await c.req.json());
     const person = me(c);
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    const failed: Failure[] = [];
+    const body = {
+      ...raw,
+      foods: validRows(Food, raw.foods, failed, 'food'),
+      meals: validRows(Meal, raw.meals, failed, 'meal'),
+      items: validRows(MealItem, raw.items, failed, 'item in meal'),
+    };
+    await tx(async (client) => {
+      if (body.deleted_foods.length)
+        await client.query('DELETE FROM food WHERE person = $1 AND client_id = ANY($2)', [person, body.deleted_foods]);
       for (const f of body.foods) {
-        await client.query(
-          `INSERT INTO food (person, client_id, name, kcal, protein_g, carbs_g, fat_g, serving_g, source, created_at)
-           VALUES ($10,$1,$2,$3,$4,$5,$6,$7,$8,$9)
-           ON CONFLICT (person, client_id) DO UPDATE SET name=EXCLUDED.name, kcal=EXCLUDED.kcal, protein_g=EXCLUDED.protein_g,
-             carbs_g=EXCLUDED.carbs_g, fat_g=EXCLUDED.fat_g, serving_g=EXCLUDED.serving_g, source=EXCLUDED.source, synced_at=now()`,
-          [`${f.id}:${f.created_at}`, f.name, f.kcal, f.protein_g, f.carbs_g, f.fat_g, f.serving_g, f.source, local(f.created_at), person],
+        await attempt(client, failed, `food ${f.name}`, () =>
+          client.query(
+            `INSERT INTO food (person, client_id, name, kcal, protein_g, carbs_g, fat_g, serving_g, source, created_at)
+             VALUES ($10,$1,$2,$3,$4,$5,$6,$7,$8,$9)
+             ON CONFLICT (person, client_id) DO UPDATE SET name=EXCLUDED.name, kcal=EXCLUDED.kcal, protein_g=EXCLUDED.protein_g,
+               carbs_g=EXCLUDED.carbs_g, fat_g=EXCLUDED.fat_g, serving_g=EXCLUDED.serving_g, source=EXCLUDED.source, synced_at=now()`,
+            [f.client_id ?? `${f.id}:${f.created_at}`, f.name, f.kcal, f.protein_g, f.carbs_g, f.fat_g, f.serving_g, f.source, local(f.created_at), person],
+          ),
         );
       }
       if (body.deleted_meals.length)
         await client.query('DELETE FROM meal WHERE person = $1 AND id = ANY($2)', [person, body.deleted_meals]);
-      const mine = new Set<string>();
       for (const m of body.meals) {
-        const r = await client.query(
-          `INSERT INTO meal (id, person, eaten_at, slot, note, source, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)
-           ON CONFLICT (id) DO UPDATE SET eaten_at=EXCLUDED.eaten_at, slot=EXCLUDED.slot, note=EXCLUDED.note,
-             source=EXCLUDED.source, created_at=EXCLUDED.created_at, synced_at=now()
-           WHERE meal.person = EXCLUDED.person`,
-          [m.id, person, local(m.eaten_at), m.slot, m.note, m.source, local(m.created_at)],
-        );
-        if (!r.rowCount) continue;
-        mine.add(m.id);
-        await client.query('DELETE FROM meal_item WHERE meal_id = $1', [m.id]);
+        await attempt(client, failed, `meal ${m.id}`, async () => {
+          const r = await client.query(
+            `INSERT INTO meal (id, person, eaten_at, slot, note, source, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)
+             ON CONFLICT (id) DO UPDATE SET eaten_at=EXCLUDED.eaten_at, slot=EXCLUDED.slot, note=EXCLUDED.note,
+               source=EXCLUDED.source, created_at=EXCLUDED.created_at, synced_at=now()
+             WHERE meal.person = EXCLUDED.person`,
+            [m.id, person, local(m.eaten_at), m.slot, m.note, m.source, local(m.created_at)],
+          );
+          if (!r.rowCount) return;
+          await client.query('DELETE FROM meal_item WHERE meal_id = $1', [m.id]);
+          for (const i of body.items.filter((i) => i.meal_id === m.id)) {
+            await client.query(
+              'INSERT INTO meal_item (meal_id, name, grams, kcal, protein_g, carbs_g, fat_g) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+              [i.meal_id, i.name, i.grams, i.kcal, i.protein_g, i.carbs_g, i.fat_g],
+            );
+          }
+        });
       }
-      for (const i of body.items) {
-        if (!mine.has(i.meal_id)) continue;
-        await client.query(
-          'INSERT INTO meal_item (meal_id, name, grams, kcal, protein_g, carbs_g, fat_g) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-          [i.meal_id, i.name, i.grams, i.kcal, i.protein_g, i.carbs_g, i.fat_g],
-        );
-      }
-      await client.query('COMMIT');
+    });
+    if (failed.length) console.error('sync/food', person, failed);
+    return c.json({ ok: !failed.length, foods: body.foods.length, meals: body.meals.length, items: body.items.length, failed });
+  });
+
+  // Everything logged, for a phone that lost it (reinstall, new phone). Stamps are local wall-clock.
+  app.get('/v1/food', async (c) => {
+    const person = me(c);
+    const stamp = (col: string) => `to_char(${col} AT TIME ZONE '${ZONE}', 'YYYY-MM-DD"T"HH24:MI:SS')`;
+    const [foods, meals, items] = await Promise.all([
+      pool.query('SELECT client_id, name, kcal, protein_g, carbs_g, fat_g, serving_g, source, created_at FROM food WHERE person = $1 ORDER BY id', [person]),
+      pool.query(
+        `SELECT id, ${stamp('eaten_at')} AS eaten_at, slot, note, source, ${stamp('created_at')} AS created_at FROM meal WHERE person = $1 ORDER BY eaten_at`,
+        [person],
+      ),
+      pool.query(
+        `SELECT i.meal_id, i.name, i.grams, i.kcal, i.protein_g, i.carbs_g, i.fat_g
+         FROM meal_item i JOIN meal m ON m.id = i.meal_id WHERE m.person = $1 ORDER BY i.id`,
+        [person],
+      ),
+    ]);
+    return c.json({ foods: foods.rows, meals: meals.rows, items: items.rows });
+  });
+
+  // Typical nutrition for a food by name, to prefill the "new food" form. The person confirms it.
+  app.post('/v1/food/estimate', async (c) => {
+    if (!GEMINI_API_KEY) return c.json({ error: 'GEMINI_API_KEY is not set on the server' }, 503);
+    const { name } = z.object({ name: z.string().trim().min(2).max(120) }).parse(await c.req.json());
+    try {
+      const out = LabelOut.parse(await gemini(null, `${ESTIMATE_PROMPT}\nFood: ${JSON.stringify(name)}`, LABEL_SCHEMA));
+      return c.json({ ...out, name });
     } catch (e) {
-      await client.query('ROLLBACK');
-      throw e;
-    } finally {
-      client.release();
+      console.error('food/estimate', e);
+      return c.json({ error: 'could not estimate that food' }, 502);
     }
-    return c.json({ ok: true, foods: body.foods.length, meals: body.meals.length, items: body.items.length });
   });
 }

@@ -1,10 +1,10 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import type { FoodDef, Item, Per100 } from '@/domain/food';
+import { fold, type FoodDef, type Item, type Per100 } from '@/domain/food';
 
-import { API_URL, getMeta, setMeta } from './api';
-import { apiToken } from './profile';
-import { catalog, fold, saveFood } from './food';
+import { request } from './api';
+import { catalog, saveFood } from './food';
+import { getMeta, setMeta } from './meta';
 
 // Recipes and ingredient nutrition live in Tandoor behind the API; the phone never talks to Tandoor.
 export type RecipeIngredient = {
@@ -25,27 +25,13 @@ export type Recipe = {
   total: Per100;
   raw_g: number;
   missing: string[];
+  no_grams?: string[]; // of those, the ones saved with an amount of 0
 };
 export type RecipeDraft = { name: string; servings: number; batch: boolean; ingredients: { name: string; grams: number }[] };
 export type Ingredient = { id: number; name: string; per100: Per100 | null };
 export type Pot = { name: string; grams: number };
 
-async function call<T>(path: string, init: RequestInit = {}, timeout = 20000): Promise<T> {
-  if (!API_URL) throw new Error('Server not configured');
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}${path}`, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken()}` },
-      signal: AbortSignal.timeout(timeout),
-    });
-  } catch {
-    throw new Error("Can't reach the server. Is Tailscale on?");
-  }
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error ?? `Server error ${res.status}`);
-  return body as T;
-}
+const call = <T>(path: string, init: RequestInit = {}, timeout = 20000) => request<T>(path, init, timeout);
 
 /** Fresh list from the server, falling back to the last copy when offline. */
 export async function loadRecipes(db: SQLiteDatabase): Promise<{ recipes: Recipe[]; offline: boolean }> {
@@ -75,7 +61,7 @@ export async function refreshPantry(db: SQLiteDatabase): Promise<Ingredient[]> {
 }
 
 async function cacheIngredient(db: SQLiteDatabase, ing: Ingredient) {
-  const rows = (await cachedPantry(db)).filter((r) => r.id !== ing.id && fold(r.name) !== fold(ing.name));
+  const rows = (await cachedPantry(db)).filter((r) => (!ing.id || r.id !== ing.id) && fold(r.name) !== fold(ing.name));
   await setMeta(db, 'pantry', JSON.stringify([...rows, ing]));
 }
 
@@ -92,27 +78,46 @@ export function postIngredient(f: FoodDef) {
   return call<Ingredient>('/v1/ingredients', { method: 'POST', body: JSON.stringify({ name: f.name, per100 }) });
 }
 
-/** A label scanned before the pantry was shared: copy it to Tandoor without making anyone wait. */
-export function shareLater(db: SQLiteDatabase, f: FoodDef) {
-  postIngredient(f)
-    .then((ing) => cacheIngredient(db, ing))
-    .catch(() => {});
+async function outbox(db: SQLiteDatabase): Promise<FoodDef[]> {
+  return JSON.parse((await getMeta(db, 'pantry_outbox')) ?? '[]');
+}
+
+/** Share a food's nutrition with the household pantry. Queued, so being offline or Tandoor being slow never blocks. */
+export async function shareLater(db: SQLiteDatabase, f: FoodDef) {
+  const rest = (await outbox(db)).filter((x) => fold(x.name) !== fold(f.name));
+  await setMeta(db, 'pantry_outbox', JSON.stringify([...rest, f]));
+  flushPantry(db).catch(() => {});
+}
+
+let flushing: Promise<void> | null = null;
+/** Send what's queued for the pantry. Also runs with every sync. */
+export function flushPantry(db: SQLiteDatabase) {
+  flushing ??= (async () => {
+    for (const f of await outbox(db)) {
+      const ing = await postIngredient(f);
+      await cacheIngredient(db, ing);
+      // Unless it was edited again meanwhile, it's done.
+      const now = await outbox(db);
+      await setMeta(db, 'pantry_outbox', JSON.stringify(now.filter((x) => JSON.stringify(x) !== JSON.stringify(f))));
+    }
+  })().finally(() => {
+    flushing = null;
+  });
+  return flushing;
 }
 
 /**
- * A scanned label: saved to your foods right away and shared to the household pantry (Tandoor), so the
- * other phone sees it too. Returns the pantry ingredient, or a local stand-in when offline.
+ * A scanned or typed food: saved on the phone right away and shared to the household pantry in the
+ * background, so the other phone sees it too.
  */
-export async function saveIngredient(db: SQLiteDatabase, f: FoodDef): Promise<Ingredient> {
-  await saveFood(db, f, 'label');
+export async function saveIngredient(db: SQLiteDatabase, f: FoodDef, source: 'label' | 'custom' = 'label', id?: number): Promise<Ingredient> {
+  await saveFood(db, f, source, id);
   const per100 = { kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g };
-  try {
-    const ing = await postIngredient(f);
-    await cacheIngredient(db, ing);
-    return ing;
-  } catch {
-    return { id: 0, name: f.name, per100 };
-  }
+  const known = (await cachedPantry(db)).find((r) => fold(r.name) === fold(f.name));
+  const ing = { id: known?.id ?? 0, name: known?.name ?? f.name.trim(), per100 };
+  await cacheIngredient(db, ing);
+  await shareLater(db, f);
+  return ing;
 }
 
 const scale = (m: Per100, k: number): Per100 => ({ kcal: m.kcal * k, protein_g: m.protein_g * k, carbs_g: m.carbs_g * k, fat_g: m.fat_g * k });
@@ -149,13 +154,22 @@ export async function openBatch(db: SQLiteDatabase, r: Recipe) {
 
 export type PantryFood = { name: string; per100: Per100 };
 
-/** Foods the photo step should recognise as yours: scanned labels, batches in the fridge, servings recipes. */
+/**
+ * Foods the photo step should recognise as yours. Only the first few hundred names are sent, so the
+ * likeliest go first: batches and what you eat, your labels, your recipes, then the rest of the pantry.
+ */
 export async function pantry(db: SQLiteDatabase): Promise<PantryFood[]> {
-  const mine = (await catalog(db)).filter((f) => ['label', 'batch', 'custom', 'pantry'].includes(f.source));
+  const all = (await catalog(db)).filter((f) => !f.nodata && f.source !== 'generic' && f.source !== 'recent');
   const recipes: Recipe[] = JSON.parse((await getMeta(db, 'recipes')) ?? '[]');
   const out = new Map<string, PantryFood>();
-  for (const f of mine) out.set(f.name.toLowerCase(), { name: f.name, per100: { kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g } });
-  for (const r of recipes) if (!r.batch && r.raw_g > 0 && !out.has(r.name.toLowerCase())) out.set(r.name.toLowerCase(), { name: r.name, per100: serving(r).per100 });
+  const add = (name: string, per100: Per100) => {
+    if (!out.has(fold(name))) out.set(fold(name), { name, per100 });
+  };
+  const food = (f: (typeof all)[number]) => add(f.name, { kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g });
+  all.filter((f) => f.source !== 'pantry' || f.uses).forEach(food);
+  // A recipe with ingredients left out would log too few calories; the photo's own estimate is closer.
+  for (const r of recipes) if (!r.batch && r.raw_g > 0 && !r.missing.length) add(r.name, serving(r).per100);
+  all.forEach(food);
   return [...out.values()];
 }
 

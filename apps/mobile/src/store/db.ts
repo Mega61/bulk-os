@@ -121,7 +121,35 @@ export async function migrate(db: SQLiteDatabase) {
       PRAGMA user_version = 7;
     `);
   }
+  if (v < 8) {
+    // client_id: the id the server knows a row by, set on rows restored from it (else id:created_at).
+    // exercise_photo.machine: which of the gym's machines is in the picture ('' = the usual one).
+    await db.execAsync(`
+      BEGIN;
+      ALTER TABLE food ADD COLUMN client_id TEXT;
+      ALTER TABLE cardio ADD COLUMN client_id TEXT;
+      ALTER TABLE exercise_photo ADD COLUMN client_id TEXT;
+      ALTER TABLE exercise_photo ADD COLUMN machine TEXT NOT NULL DEFAULT '';
+      CREATE TABLE IF NOT EXISTS weigh_in (
+        id TEXT PRIMARY KEY,
+        measured_at TEXT NOT NULL,
+        weight_kg REAL NOT NULL,
+        synced INTEGER NOT NULL DEFAULT 0
+      );
+      -- One label saved several times (Save was tapped again while it waited): keep the newest.
+      INSERT INTO meta (key, value)
+        SELECT 'food_deleted', json_group_array(id || ':' || created_at) FROM food
+        WHERE source = 'label' AND id NOT IN (SELECT MAX(id) FROM food WHERE source = 'label' GROUP BY lower(trim(name)))
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+      DELETE FROM food WHERE source = 'label' AND id NOT IN (SELECT MAX(id) FROM food WHERE source = 'label' GROUP BY lower(trim(name)));
+      PRAGMA user_version = 8;
+      COMMIT;
+    `);
+  }
 }
+
+/** SQL for the id the server knows a row by. */
+export const CLIENT_ID = "COALESCE(client_id, id || ':' || created_at)";
 
 export type WorkoutRow = {
   id: string;
@@ -159,8 +187,20 @@ export type CardioRow = {
   notes: string | null;
   steps?: number | null;
   created_at: string;
+  client_id?: string | null;
 };
 
 export function newId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+let txQueue: Promise<unknown> = Promise.resolve();
+/**
+ * One transaction at a time. The app shares one connection, so saving a meal while a restore is writing
+ * would otherwise fail with "cannot start a transaction within a transaction".
+ */
+export function inTx(db: SQLiteDatabase, fn: () => Promise<void>): Promise<void> {
+  const run = txQueue.then(() => db.withTransactionAsync(fn));
+  txQueue = run.catch(() => {});
+  return run;
 }

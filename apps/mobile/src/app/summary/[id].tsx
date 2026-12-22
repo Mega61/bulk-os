@@ -5,12 +5,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { e1rm, targetFor, workingSets } from '@/domain/plan';
 import { cardioLabel, whenOf } from '@/domain/cardio';
-import { SESSIONS, type SessionKey } from '@/domain/program';
+import { BLOCK, SESSIONS, sessionName } from '@/domain/program';
 import { showKg } from '@/domain/units';
-import { syncWorkouts } from '@/store/api';
 import type { CardioRow, SetRow, WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
 import { deleteWorkout, removeSet, updateSet } from '@/store/sets';
+import { syncAll } from '@/store/sync';
 import { CardioSheet } from '@/ui/CardioSheet';
 import { CARDIO, type CardioKind } from '@/domain/cardio';
 import { fmtDayLong } from '@/ui/format';
@@ -41,17 +41,22 @@ export default function Summary() {
       const wk = await db.getFirstAsync<WorkoutRow>('SELECT * FROM workout WHERE id = ?', id);
       if (!wk) return;
       setW(wk);
-      const session = SESSIONS[wk.session_key as SessionKey];
+      const session = SESSIONS[wk.session_key];
       const rows = await db.getAllAsync<SetRow>('SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index', id);
       const out: Line[] = [];
-      for (let i = 0; i < session.slots.length; i++) {
+      // Slots of the program plus any it no longer has: sessions outlive the block they were done in.
+      const count = Math.max(session?.slots.length ?? 0, ...rows.map((r) => r.slot_index + 1));
+      for (let i = 0; i < count; i++) {
         const sets = rows.filter((r) => r.slot_index === i);
-        const exercise = sets[0]?.exercise ?? session.slots[i].exercise;
+        const slot = session?.slots[i];
+        const exercise = sets[0]?.exercise ?? slot?.exercise;
+        if (!exercise) continue;
         const best = Math.max(0, ...sets.map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0)));
-        const last = await lastPerformance(db, exercise, id);
+        // Against the time before this one, on the same machine.
+        const last = await lastPerformance(db, exercise, id, sets[0]?.machine ?? '', wk.started_at);
         const prevSets = last ? workingSets(last.sets) : [];
         const prev = prevSets.length ? Math.max(...prevSets.map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0))) : null;
-        out.push({ slot: i, exercise, sets, target: targetFor(session.slots[i], wk.block_week).sets, best, prev });
+        out.push({ slot: i, exercise, sets, target: slot && wk.block_week <= BLOCK.weeks ? targetFor(slot, wk.block_week).sets : sets.length, best, prev });
       }
       setLines(out);
       setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', id));
@@ -60,7 +65,6 @@ export default function Summary() {
 
   if (!w) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
-  const session = SESSIONS[w.session_key as SessionKey];
   const done = lines.reduce((n, l) => n + l.sets.length, 0);
   const planned = lines.reduce((n, l) => n + l.target, 0);
   const volume = lines.reduce((v, l) => v + l.sets.reduce((a, s) => a + s.weight_kg * s.reps, 0), 0);
@@ -69,7 +73,7 @@ export default function Summary() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ title: `${session.name} · week ${w.block_week}` }} />
+      <Stack.Screen options={{ title: `${sessionName(w.session_key)} · week ${w.block_week}` }} />
       <ScrollView contentContainerStyle={styles.page}>
         <Text style={T.display}>{done === planned ? 'Session done' : `${done} of ${planned} sets`}</Text>
         <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>
@@ -155,7 +159,7 @@ export default function Summary() {
               destructive: true,
               onConfirm: async () => {
                 await deleteWorkout(db, id);
-                syncWorkouts(db).catch(() => {});
+                syncAll(db).catch(() => {});
                 router.replace('/');
               },
             })
@@ -170,7 +174,7 @@ export default function Summary() {
         onClose={() => setCardioEdit(null)}
         onSaved={() => {
           reload();
-          syncWorkouts(db).catch(() => {});
+          syncAll(db).catch(() => {});
         }}
       />
       {editing ? (
@@ -182,13 +186,13 @@ export default function Summary() {
             setEditing(null);
             await updateSet(db, editing.id, e);
             reload();
-            syncWorkouts(db).catch(() => {});
+            syncAll(db).catch(() => {});
           }}
           onDelete={async () => {
             setEditing(null);
             await removeSet(db, editing.id);
             reload();
-            syncWorkouts(db).catch(() => {});
+            syncAll(db).catch(() => {});
           }}
         />
       ) : null}

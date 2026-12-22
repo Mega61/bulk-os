@@ -3,8 +3,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { FoodDef, Per100 } from '@/domain/food';
-import { analyzePhoto, catalog, fold } from '@/store/food';
+import { fold, type FoodDef, type Per100 } from '@/domain/food';
+import { catalog } from '@/store/food';
 import {
   cachedPantry,
   cookBatch,
@@ -23,9 +23,9 @@ import {
   type Recipe,
 } from '@/store/recipes';
 
-import { LabelSheet, Sheet } from './FoodSheets';
+import { FoodForm } from './FoodForm';
 import { Button, Chip, Icon, useConfirm } from './kit';
-import { snap } from './snap';
+import { Sheet } from './Sheet';
 import { C, F, R, S, T } from './theme';
 
 const r0 = (n: number) => Math.round(n);
@@ -78,7 +78,7 @@ export function RecipesSheet({
                 </Text>
                 {r.missing.length ? (
                   <Text style={[T.caption, { color: C.warn }]} numberOfLines={1}>
-                    No data: {r.missing.join(', ')}
+                    {r.no_grams?.length ? `Needs grams: ${r.no_grams.join(', ')}` : `No nutrition: ${r.missing.join(', ')}`}
                   </Text>
                 ) : null}
               </Pressable>
@@ -104,10 +104,10 @@ type Row = { name: string; grams: string; per100: Per100 | null; was: string | n
 const rowsFrom = (r: Recipe | null): Row[] =>
   (r?.ingredients ?? []).map((i) => ({
     name: i.name,
-    grams: i.grams != null ? String(r0(i.grams)) : '',
+    grams: i.grams ? String(r0(i.grams)) : '',
     per100: i.per100,
     // Old Tandoor lines in cups/spoons: show what it was so the grams can be checked.
-    was: i.unit && i.unit !== 'g' ? `${i.amount} ${i.unit}${i.approx ? ' ≈' : ''}` : null,
+    was: i.unit && i.unit !== 'g' && i.amount ? `${i.amount} ${i.unit}${i.approx ? ' ≈' : ''}` : null,
   }));
 
 /** Create or edit a recipe: ingredients in grams, eaten by servings or cooked as a batch. */
@@ -119,7 +119,7 @@ export function RecipeEditor({ recipe, onSaved, onClose }: { recipe: Recipe | nu
   const [servings, setServings] = useState(recipe?.servings ?? 1);
   const [rows, setRows] = useState<Row[]>(rowsFrom(recipe));
   const [picking, setPicking] = useState<number | 'new' | null>(null);
-  const [label, setLabel] = useState<{ at: number | 'new'; guess: FoodDef } | null>(null);
+  const [label, setLabel] = useState<{ at: number | 'new'; guess: Partial<FoodDef> } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -134,16 +134,10 @@ export function RecipeEditor({ recipe, onSaved, onClose }: { recipe: Recipe | nu
   const put = (at: number | 'new', row: Omit<Row, 'grams' | 'was'>) =>
     setRows(at === 'new' ? [...rows, { ...row, grams: '', was: null }] : rows.map((r, j) => (j === at ? { ...r, ...row } : r)));
 
-  const scan = async (at: number | 'new') => {
+  // New ingredient, or numbers for a line without them (its name stays, so the pantry gets the nutrition).
+  const fillIn = (at: number | 'new', name = '') => {
     setPicking(null);
-    const uri = await snap('labels');
-    if (!uri) return;
-    setBusy('Reading the label…');
-    const blank = { name: '', kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
-    const guess = await analyzePhoto(uri, 'label').catch(() => blank);
-    setBusy(null);
-    // Scanning for an existing line keeps its name so the Tandoor ingredient gets the nutrition.
-    setLabel({ at, guess: at === 'new' ? guess : { ...guess, name: rows[at].name } });
+    setLabel({ at, guess: { name: at === 'new' ? name : rows[at].name } });
   };
 
   const save = async () => {
@@ -200,9 +194,9 @@ export function RecipeEditor({ recipe, onSaved, onClose }: { recipe: Recipe | nu
                     {r.was ? ` · was ${r.was}` : ''}
                   </Text>
                 ) : (
-                  <Pressable onPress={() => scan(i)} hitSlop={8}>
+                  <Pressable onPress={() => fillIn(i)} hitSlop={8}>
                     <Text style={[T.caption, { color: C.warn }]}>
-                      No data · scan label{r.was ? ` · was ${r.was}` : ''}
+                      No nutrition · tap to add{r.was ? ` · was ${r.was}` : ''}
                     </Text>
                   </Pressable>
                 )}
@@ -254,25 +248,18 @@ export function RecipeEditor({ recipe, onSaved, onClose }: { recipe: Recipe | nu
             put(picking, { name: ing.name, per100: ing.per100 });
             setPicking(null);
           }}
-          onScan={() => scan(picking)}
+          onNew={(n) => fillIn(picking, n)}
           onClose={() => setPicking(null)}
         />
       ) : null}
       {label ? (
-        <LabelSheet
-          guess={label.guess}
+        <FoodForm
+          food={label.guess}
           onClose={() => setLabel(null)}
           onSave={async (f) => {
             setLabel(null);
-            setBusy('Saving ingredient…');
-            try {
-              const ing = await saveIngredient(db, f);
-              put(label.at, { name: ing.name, per100: ing.per100 });
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(null);
-            }
+            const ing = await saveIngredient(db, f, 'custom');
+            put(label.at, { name: ing.name, per100: ing.per100 });
           }}
         />
       ) : null}
@@ -288,7 +275,7 @@ export function RecipeEditor({ recipe, onSaved, onClose }: { recipe: Recipe | nu
 }
 
 /** Search the household pantry (cached on the phone, so it's instant) plus labels not shared yet, or scan a new one. */
-function IngredientPicker({ onPick, onScan, onClose }: { onPick: (i: Ingredient) => void; onScan: () => void; onClose: () => void }) {
+function IngredientPicker({ onPick, onNew, onClose }: { onPick: (i: Ingredient) => void; onNew: (name: string) => void; onClose: () => void }) {
   const db = useSQLiteContext();
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<Ingredient[]>([]);
@@ -315,7 +302,7 @@ function IngredientPicker({ onPick, onScan, onClose }: { onPick: (i: Ingredient)
   return (
     <Sheet onClose={onClose} tall>
       <TextInput style={styles.input} value={q} onChangeText={setQ} placeholder="Search ingredient" placeholderTextColor={C.faint} autoFocus />
-      <Button label="Scan label" icon="barcode-scan" kind="tonal" style={{ marginTop: S.sm }} onPress={onScan} />
+      <Button label={q.trim() ? `New: ${q.trim()}` : 'New ingredient'} icon="plus" kind="tonal" style={{ marginTop: S.sm }} onPress={() => onNew(q.trim())} />
       {error ? <Text style={[T.caption, { color: C.danger, marginTop: S.sm }]}>{error}</Text> : null}
       <ScrollView keyboardShouldPersistTaps="handled" style={{ marginTop: S.sm }}>
         {mine.map((l) => (
@@ -345,17 +332,11 @@ function IngredientPicker({ onPick, onScan, onClose }: { onPick: (i: Ingredient)
                 {h.name}
               </Text>
               <Text style={[T.caption, !h.per100 && { color: C.warn }]}>
-                {h.per100 ? `per 100 g: ${r0(h.per100.kcal)} kcal · ${r0(h.per100.protein_g * 10) / 10} g protein` : 'No data'}
+                {h.per100 ? `per 100 g: ${r0(h.per100.kcal)} kcal · ${r0(h.per100.protein_g * 10) / 10} g protein` : 'No nutrition yet'}
               </Text>
             </View>
           </Pressable>
         ))}
-        {ql && !names.has(ql) && !mine.some((l) => fold(l.name) === ql) ? (
-          <Pressable style={styles.pick} onPress={() => onPick({ id: 0, name: q.trim(), per100: null })} android_ripple={{ color: C.lineSoft }}>
-            <Icon name="plus" color={C.muted} />
-            <Text style={[T.body, { flex: 1 }]}>Add “{q.trim()}”</Text>
-          </Pressable>
-        ) : null}
       </ScrollView>
     </Sheet>
   );
@@ -396,7 +377,7 @@ export function CookSheet({ recipe, onCooked, onClose }: { recipe: Recipe; onCoo
         <Text style={[T.caption, { marginTop: 2 }]}>
           Whole batch: {fmt(recipe.total.kcal)} kcal · {r0(recipe.total.protein_g)} g protein
         </Text>
-        {recipe.missing.length ? <Text style={[T.caption, { color: C.warn }]}>No data: {recipe.missing.join(', ')}</Text> : null}
+        {recipe.missing.length ? <Text style={[T.caption, { color: C.warn }]}>Not counted: {recipe.missing.join(', ')}</Text> : null}
 
         <View style={styles.chips}>
           <Chip label="No pot" selected={pot === -1} onPress={() => setPot(-1)} />

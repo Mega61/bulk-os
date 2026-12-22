@@ -220,3 +220,17 @@ export function setProgram(p: ProgramData) {
   WEEKS = p.weeks;
   PRIMARY = { ...BASE_PRIMARY, ...p.primary };
 }
+
+/** The same block again, starting on `monday`: "Block 1" → "Block 2". */
+export function nextBlock(p: ProgramData, monday: string): ProgramData {
+  const n = p.name.match(/^(.*?)(\d+)\s*$/);
+  return { ...p, name: n ? `${n[1]}${Number(n[2]) + 1}` : `${p.name} 2`, start: monday };
+}
+
+/** A readable name for a session of an older program ("upper_b" → "Upper b"). */
+export function sessionName(key: string) {
+  const s = SESSIONS[key]?.name;
+  if (s) return s;
+  const t = key.replace(/[_-]+/g, ' ').trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : 'Session';
+}

@@ -84,6 +84,19 @@ These are deterministic rules. Claude **explains** the decisions in the weekly r
   - Triggers for an early deload.
   - e1RM via Epley, using reps ≤ 12.
 
+## Sync
+
+The phone is the source of truth and works offline; the server mirrors it (`apps/mobile/src/store/sync.ts`).
+
+- Parts (workouts, food, weight, photos) sync separately. Each remembers when it last worked and its last error; Progress shows both.
+- The server saves each workout, meal and food in its own savepoint and returns `failed[]`, so one bad row never blocks the rest.
+- The server knows rows by client id (`<local id>:<created_at>`), so sending again never duplicates.
+- Deletions are queued in `meta` until the server confirms them.
+- The first sync after an install pulls everything back: workouts, cardio, meals, foods and machine photos.
+- Photos, loads and history belong to an exercise *and* one of its machines (`''` = the usual one).
+
+Tests: `npm test` in `apps/api` and `apps/mobile`. With `TEST_DATABASE_URL` set to an empty Postgres they also run the phone's store against the real server. No emulator needed.
+
 ## Food logging pipeline
 
 1. A photo, plus an optional total weight or a note ("frito").

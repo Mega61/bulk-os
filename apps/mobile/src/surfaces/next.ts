@@ -1,12 +1,14 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { blockWeek, estimateMinutes, plannedSet, targetFor, weekRule, weekStatus, type Planned } from '@/domain/plan';
-import { SESSIONS, type SessionKey } from '@/domain/program';
+import { SESSIONS, sessionName, type SessionKey } from '@/domain/program';
 import { getMeta } from '@/store/api';
 import { showKg, type Unit } from '@/domain/units';
 import type { SetRow, WorkoutRow } from '@/store/db';
 import { dayTotals, today } from '@/store/food';
 import { lastPerformance, thisWeek } from '@/store/history';
+import { currentMachine } from '@/store/machines';
+import { loadPlan } from '@/store/sessionPlan';
 
 export type NextSet = {
   workoutId: string;
@@ -34,13 +36,16 @@ export async function nextSet(db: SQLiteDatabase, w: WorkoutRow): Promise<NextSe
   const week = w.block_week;
   const rows = await db.getAllAsync<SetRow>('SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index', w.id);
   const totalTarget = session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0);
-  for (let i = 0; i < session.slots.length; i++) {
+  // The order and swaps chosen in the preview or mid-session, not the program's.
+  const plan = await loadPlan(db, key);
+  for (const i of plan.order) {
     const slot = session.slots[i];
     const logged = rows.filter((r) => r.slot_index === i);
     const t = targetFor(slot, week);
     if (logged.length >= t.sets) continue;
-    const exercise = logged[0]?.exercise ?? (await getMeta(db, `swap:${w.id}:${i}`)) ?? slot.exercise;
-    const last = await lastPerformance(db, exercise, w.id);
+    const exercise = logged[0]?.exercise ?? (await getMeta(db, `swap:${w.id}:${i}`)) ?? plan.names[i] ?? slot.exercise;
+    const machine = await currentMachine(db, exercise);
+    const last = await lastPerformance(db, exercise, w.id, machine);
     return {
       workoutId: w.id,
       sessionKey: key,
@@ -48,7 +53,7 @@ export async function nextSet(db: SQLiteDatabase, w: WorkoutRow): Promise<NextSe
       exercise,
       setNumber: logged.length + 1,
       setsTarget: t.sets,
-      planned: plannedSet(slot, week, logged, last?.sets),
+      planned: plannedSet(slot, week, (logged.at(-1)?.machine ?? '') === machine ? logged : [], last?.sets),
       totalDone: rows.length,
       totalTarget,
       unit: ((await getMeta(db, `unit:${exercise}`)) as Unit) ?? 'kg',
@@ -80,7 +85,7 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   const w = await activeWorkout(db);
   if (w) {
     const n = await nextSet(db, w);
-    const name = SESSIONS[w.session_key as SessionKey]?.name ?? w.session_key;
+    const name = sessionName(w.session_key);
     const url = `bulkos://session/${w.session_key}`;
     if (!n) {
       return { mode: 'done', active: true, kicker: `${name.toUpperCase()} · ALL SETS DONE`, title: 'Nice work', line1: 'Finish to see your summary', line2: '', progress: 1, url, action: 'Finish', actionUrl: url };
@@ -129,7 +134,7 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
       mode: 'finished',
       active: false,
       kicker,
-      title: `${SESSIONS[done.session_key]?.name ?? done.session_key} done ✓`,
+      title: `${sessionName(done.session_key)} done ✓`,
       line1: `${done.sets} sets · ${min} min`,
       line2: food,
       progress: protein,

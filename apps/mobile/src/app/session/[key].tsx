@@ -7,15 +7,15 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { blockWeek, plannedSet, restFor, targetFor, workingSets } from '@/domain/plan';
 import { CARDIO, cardioLabel, planLabel, whenOf, type CardioKind, type CardioPlan, type CardioWhen } from '@/domain/cardio';
-import { SESSIONS, type SessionKey, type Slot } from '@/domain/program';
+import { SESSIONS, sessionName, type SessionKey, type Slot } from '@/domain/program';
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
-import { getMeta, setMeta, syncWorkouts } from '@/store/api';
+import { getMeta, setMeta } from '@/store/meta';
 import { plannedCardio } from '@/store/cardioPlan';
 import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
 import { lastPerformance } from '@/store/history';
 import { currentMachine, setCurrentMachine } from '@/store/machines';
-import { latestPhoto, takeExercisePhoto } from '@/store/photos';
-import { removeSet, updateSet } from '@/store/sets';
+import { deleteWorkout, finishWorkout, removeSet, updateSet } from '@/store/sets';
+import { syncAll } from '@/store/sync';
 import { clearPlan, defaultPlan, loadPlan, savePlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
 import { nextSet, plannedLabel } from '@/surfaces/next';
@@ -30,6 +30,34 @@ import { C, F, R, S, T } from '@/ui/theme';
 type Last = Awaited<ReturnType<typeof lastPerformance>>;
 
 export default function SessionScreen() {
+  const { key } = useLocalSearchParams<{ key: SessionKey }>();
+  return SESSIONS[key] ? <Session key={key} /> : <OldSession sessionKey={key} />;
+}
+
+/** Left open when the program changed: its exercises are gone, so it can only be closed or discarded. */
+function OldSession({ sessionKey }: { sessionKey: string }) {
+  const db = useSQLiteContext();
+  const open = () => db.getFirstAsync<WorkoutRow>('SELECT * FROM workout WHERE session_key = ? AND finished_at IS NULL ORDER BY started_at DESC', sessionKey);
+  const leave = async (keep: boolean) => {
+    const w = await open();
+    if (w && keep) await finishWorkout(db, w.id);
+    else if (w) await deleteWorkout(db, w.id);
+    await refreshSurfaces(db);
+    syncAll(db).catch(() => {});
+    router.replace(w && keep ? `/summary/${w.id}` : '/');
+  };
+  return (
+    <View style={{ padding: S.lg, gap: S.sm }}>
+      <Stack.Screen options={{ title: sessionName(sessionKey) }} />
+      <Text style={T.title}>Not in your current program</Text>
+      <Text style={[T.body, { color: C.muted }]}>Keep what you logged, or discard it.</Text>
+      <Button label="Finish it" size="lg" style={{ marginTop: S.lg }} onPress={() => leave(true)} />
+      <Button label="Discard" size="lg" kind="outline" onPress={() => leave(false)} />
+    </View>
+  );
+}
+
+function Session() {
   useKeepAwake();
   const db = useSQLiteContext();
   const { key, logPlanned } = useLocalSearchParams<{ key: SessionKey; logPlanned?: string }>();
@@ -81,7 +109,8 @@ export default function SessionScreen() {
         setSets(rows);
         setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', open.id));
       }
-      setNames(session.slots.map((s, i) => rows.find((r) => r.slot_index === i)?.exercise ?? plan.names[i] ?? s.exercise));
+      const swapped = open ? await Promise.all(session.slots.map((_, i) => getMeta(db, `swap:${open.id}:${i}`))) : [];
+      setNames(session.slots.map((s, i) => rows.find((r) => r.slot_index === i)?.exercise ?? swapped[i] ?? plan.names[i] ?? s.exercise));
       setCardioPlan({
         before: await plannedCardio(db, key, 'before', session.cardio?.before),
         after: await plannedCardio(db, key, 'after', session.cardio?.after),
@@ -111,7 +140,7 @@ export default function SessionScreen() {
 
   const saveSet = async (slotIndex: number, weight: number, reps: number, rir: number | null, unit: Unit = 'kg', weightIn: number | null = null) => {
     const id = await ensureWorkout();
-    const setIndex = doneFor(slotIndex);
+    const setIndex = Math.max(-1, ...sets.filter((s) => s.slot_index === slotIndex).map((s) => s.set_index)) + 1;
     const row: Omit<SetRow, 'id'> = {
       workout_id: id,
       slot_index: slotIndex,
@@ -186,6 +215,9 @@ export default function SessionScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [logPlanned, loaded]);
 
+  const reloadSets = async (id: string) =>
+    setSets(await db.getAllAsync<SetRow>('SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index', id));
+
   const deleteSet = (row: SetRow) =>
     confirm({
       title: 'Delete this set?',
@@ -193,8 +225,8 @@ export default function SessionScreen() {
       confirm: 'Delete set',
       destructive: true,
       onConfirm: async () => {
-        await db.runAsync('DELETE FROM workout_set WHERE id = ?', row.id);
-        setSets((prev) => prev.filter((s) => s.id !== row.id));
+        await removeSet(db, row.id);
+        await reloadSets(row.workout_id);
         await refreshSurfaces(db);
       },
     });
@@ -208,7 +240,7 @@ export default function SessionScreen() {
   const deleteEdited = async (row: SetRow) => {
     setEditing(null);
     await removeSet(db, row.id);
-    setSets((prev) => prev.filter((s) => s.id !== row.id));
+    await reloadSets(row.workout_id);
     await refreshSurfaces(db);
   };
 
@@ -281,12 +313,12 @@ export default function SessionScreen() {
 
   const finish = async () => {
     if (!workoutId) return router.back();
-    await db.runAsync('UPDATE workout SET finished_at = ? WHERE id = ?', localStamp(), workoutId);
+    await finishWorkout(db, workoutId);
     await setMeta(db, 'rest_until', '0');
     await cancelRestEnd();
     await clearPlan(db, key);
     await refreshSurfaces(db);
-    syncWorkouts(db).catch(() => {});
+    syncAll(db).catch(() => {});
     router.replace(`/summary/${workoutId}`);
   };
 
@@ -580,13 +612,11 @@ function ActiveCard({
   const db = useSQLiteContext();
   const t = targetFor(slot, week);
   const [last, setLast] = useState<Last>(undefined);
-  const [photo, setPhoto] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [saving, setSaving] = useState(false);
   const [machine, setMachine] = useState<string | null>(null);
 
   useEffect(() => {
-    latestPhoto(db, name).then(setPhoto);
     currentMachine(db, name).then(setMachine);
   }, [db, name]);
   // History and the planned load follow the machine in use.
@@ -595,12 +625,13 @@ function ActiveCard({
   }, [db, name, workoutId, machine]);
 
   // Inputs show the planned set; edits apply until the plan changes (a set is logged, history loads, swap).
-  const plan = plannedSet(slot, week, logged, last?.sets);
+  // Another machine mid-exercise has its own load: only repeat the last set if it was on this one.
+  const prevLogged = logged.filter((s) => (s.machine ?? '') === (machine ?? '')).at(-1);
+  const plan = plannedSet(slot, week, prevLogged ? [...logged.filter((s) => s !== prevLogged), prevLogged] : [], last?.sets);
   // Not keyed on the unit: switching kg/lb keeps a typed number (it's what the plates say).
   const sig = `${logged.length}|${last?.date ?? ''}|${name}|${machine ?? ''}`;
   const [edit, setEdit] = useState<{ sig: string; weight?: string; reps?: string; rir?: number | null }>({ sig: '' });
   const cur = edit.sig === sig ? edit : { sig };
-  const prevLogged = logged.at(-1);
   const planShown = prevLogged ? (prevLogged.unit === unit && prevLogged.weight_in != null ? prevLogged.weight_in : showKg(prevLogged.weight_kg, unit)) : plan.weight !== null ? showKg(plan.weight, unit) : null;
   const weight = cur.weight ?? (planShown !== null ? String(planShown) : '');
   const reps = cur.reps ?? String(plan.reps);
@@ -708,7 +739,6 @@ function ActiveCard({
         visible={menu}
         name={name}
         unit={unit}
-        photo={photo}
         alternatives={[slot.exercise, ...(slot.alts ?? [])].filter((a) => a !== name)}
         swapLocked={done > 0}
         machine={machine ?? ''}
@@ -717,7 +747,6 @@ function ActiveCard({
           setMachine(m);
         }}
         onUnit={onUnit}
-        onPhoto={async () => setPhoto((await takeExercisePhoto(db, name)) ?? photo)}
         onSwap={(n) => {
           onRename(n);
           setMenu(false);

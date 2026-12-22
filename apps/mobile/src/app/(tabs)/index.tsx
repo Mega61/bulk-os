@@ -3,20 +3,26 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { blockWeek, estimateMinutes, targetFor, weekRule, weekStatus, WEEK_ORDER, type DoneWorkout } from '@/domain/plan';
-import { BLOCK, SESSIONS, type SessionKey } from '@/domain/program';
-import { loadTargets, syncWorkouts, type Targets } from '@/store/api';
+import { blockOver, blockWeek, estimateMinutes, targetFor, weekRule, weekStatus, WEEK_ORDER, type DoneWorkout } from '@/domain/plan';
+import { BLOCK, SESSIONS, sessionName, type SessionKey } from '@/domain/program';
+import { loadTargets, OFFLINE, type Targets } from '@/store/api';
+import { startNextBlock } from '@/store/coach';
+import { dayTotals, localStamp } from '@/store/food';
+import { syncAll, type SyncState } from '@/store/sync';
 import { thisWeek } from '@/store/history';
 import { useProfile } from '@/store/profile';
 import type { WorkoutRow } from '@/store/db';
 import { refreshSurfaces } from '@/surfaces/notify';
 import { connectHealth, healthConnected, lastHealth, syncHealth, type HealthSummary } from '@/store/health';
+import { fmtDayLong } from '@/ui/format';
 import { Button, Card, Icon, ProgressBar, SectionHeader } from '@/ui/kit';
 import { C, R, S, T } from '@/ui/theme';
 
 const hm = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}`;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** Something the server refused. Being offline is normal and not worth a warning here. */
+const problemIn = (s: SyncState) => Object.values(s).find((p) => p?.error && p.error !== OFFLINE)?.error ?? null;
 
 export default function Today() {
   const db = useSQLiteContext();
@@ -28,6 +34,9 @@ export default function Today() {
   const [targets, setTargets] = useState<Targets | null>(null);
   const [health, setHealth] = useState<HealthSummary | null>(null);
   const [hcOn, setHcOn] = useState<boolean | null>(null);
+  const [eaten, setEaten] = useState({ kcal: 0, protein_g: 0 });
+  const [problem, setProblem] = useState<string | null>(null);
+  const [blockMsg, setBlockMsg] = useState<string | null>(null);
   const { goal, stepsTarget } = useProfile();
 
   const refreshHealth = useCallback(async () => {
@@ -49,12 +58,18 @@ export default function Today() {
           ),
         );
         setDone(await thisWeek(db));
-        setTargets((await loadTargets(db)).targets);
-        // A pull can bring in sessions logged elsewhere (another app, a reinstall): recount the week.
-        syncWorkouts(db)
-          .then(async (r) => r.pulled && setDone(await thisWeek(db)))
+        setEaten(await dayTotals(db));
+        // A pull can bring in sessions or meals logged elsewhere (another app, a reinstall): recount.
+        syncAll(db)
+          .then(async (r) => {
+            setProblem(problemIn(r.state));
+            if (!r.pulled) return;
+            setDone(await thisWeek(db));
+            setEaten(await dayTotals(db));
+          })
           .catch(() => {});
         refreshHealth();
+        setTargets((await loadTargets(db)).targets);
         refreshSurfaces(db).catch(() => {});
       })();
     }, [db, refreshHealth]),
@@ -76,17 +91,42 @@ export default function Today() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={T.headline}>{dateLabel}</Text>
       <Text style={[T.body, { color: C.muted, marginTop: 2 }]}>
-        Week {week} of {BLOCK.weeks} · {rule.label}
+        {blockOver(now) ? `${BLOCK.name} finished` : `Week ${week} of ${BLOCK.weeks} · ${rule.label}`}
       </Text>
+      {problem ? (
+        <Pressable style={styles.problem} onPress={() => router.push('/progress')}>
+          <Icon name="alert-circle-outline" color={C.warn} />
+          <Text style={[T.label, { color: C.warn, flex: 1 }]} numberOfLines={2}>
+            Sync: {problem}
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {blockOver(now) ? (
+        <Card style={{ marginTop: S.lg }}>
+          <Text style={T.title}>{BLOCK.name} done</Text>
+          <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>Run it again from week 1, with the loads you reached.</Text>
+          <Button
+            label="Start the next block"
+            size="lg"
+            style={{ marginTop: S.md }}
+            onPress={() => {
+              setBlockMsg(null);
+              startNextBlock(db).catch((e: Error) => setBlockMsg(e.message));
+            }}
+          />
+          {blockMsg ? <Text style={[T.label, { color: C.warn, marginTop: S.sm }]}>{blockMsg}</Text> : null}
+        </Card>
+      ) : null}
 
       {open ? (
         <Card tone="active" style={{ marginTop: S.lg }} onPress={() => router.push(`/session/${open.session_key}`)}>
           <View style={styles.rowBetween}>
-            <Text style={T.title}>{SESSIONS[open.session_key as SessionKey]?.name ?? open.session_key} in progress</Text>
+            <Text style={T.title}>{sessionName(open.session_key)} in progress</Text>
             <Icon name="chevron-right" color={C.muted} />
           </View>
           <Text style={[T.label, { marginTop: 4 }]}>
-            {open.sets} sets logged · started {open.started_at.slice(11, 16)}
+            {open.sets} sets logged · started {open.started_at.slice(0, 10) === localStamp().slice(0, 10) ? open.started_at.slice(11, 16) : fmtDayLong(open.started_at)}
           </Text>
           <View style={{ marginTop: S.md }}>
             <ProgressBar
@@ -202,12 +242,15 @@ export default function Today() {
       <Card onPress={() => router.push('/food')}>
         {targets ? (
           <View style={styles.rowBetween}>
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={T.title}>
-                {targets.kcal.toLocaleString('en-US')} kcal · {targets.protein_g} g protein
+                {Math.round(eaten.protein_g)} / {targets.protein_g} g protein
               </Text>
-              <Text style={[T.label, { marginTop: 4 }]}>
-                {targets.protein_per_meal_g} g protein × 4 meals
+              <View style={{ marginVertical: S.sm }}>
+                <ProgressBar value={eaten.protein_g} total={targets.protein_g} />
+              </View>
+              <Text style={T.label}>
+                {Math.round(eaten.kcal).toLocaleString('en-US')} / {targets.kcal.toLocaleString('en-US')} kcal
                 {targets.trend_weight_kg ? ` · trend ${targets.trend_weight_kg} kg` : ''}
                 {targets.weekly_rate_kg !== null && targets.status !== 'on track' ? ` · ${targets.status}` : ''}
               </Text>
@@ -240,5 +283,6 @@ const styles = StyleSheet.create({
   dayToday: { borderColor: C.text },
   healthRow: { flexDirection: 'row', gap: S.sm, marginTop: S.lg },
   healthCell: { flex: 1, padding: S.md, borderRadius: R.md, backgroundColor: C.surface, gap: 2 },
+  problem: { flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 48, marginTop: S.md, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: C.surface },
   dayMark: { width: 16, height: 4, borderRadius: 2, backgroundColor: C.surface3, marginTop: 8 },
 });
