@@ -3,7 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { gramStep, searchFoods, SLOTS, slotName, slotStamp, TEMPLATES, totals, type CatalogFood, type FoodDef, type Item, type SlotKey } from '@/domain/food';
+import { gramStep, isDry, searchFoods, SLOTS, slotName, slotStamp, TEMPLATES, totals, type CatalogFood, type FoodDef, type Item, type SlotKey } from '@/domain/food';
 import { catalog, deleteFood, recentMeals, today, type Meal } from '@/store/food';
 import { refreshPantry, saveIngredient } from '@/store/recipes';
 
@@ -208,7 +208,7 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
                 {f.name}
               </Text>
               <Text style={[T.caption, f.nodata && { color: C.warn }]}>
-                {f.nodata ? 'No nutrition yet · tap to add it' : `per 100 g: ${r0(f.kcal)} kcal · ${Math.round(f.protein_g * 10) / 10} g protein`}
+                {f.nodata ? 'No nutrition yet · tap to add it' : `per 100 g${isDry(f) ? ' dry' : ''}: ${r0(f.kcal)} kcal · ${Math.round(f.protein_g * 10) / 10} g protein`}
               </Text>
             </View>
             {f.source === 'batch' ? <Icon name="pot-steam-outline" size={18} color={C.muted} /> : null}

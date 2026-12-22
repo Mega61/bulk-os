@@ -177,6 +177,12 @@ export const gramStep = (g: number) => (g < 50 ? 5 : g < 200 ? 10 : 25);
 /** Accent- and case-insensitive key ("Chía" = "chia"). */
 export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
+/**
+ * Rice, pasta, beans as bought: right for a recipe's raw weights, but nearly 3x too much for a cooked plate.
+ */
+export const isDry = (f: { name: string; kcal: number }) =>
+  f.kcal >= 300 && /\b(arroz|pasta|espagueti|spaghetti|fettuc|fetuc|penne|macarron|lenteja|frijol|garbanzo|quinoa)/.test(fold(f.name));
+
 /** Everything the food search offers. `nodata`: in the pantry without nutrition; picking it asks for the numbers. */
 export type CatalogFood = FoodDef & { source: string; id?: number; uses?: number; nodata?: boolean };
 
@@ -201,6 +207,7 @@ export function searchFoods(all: CatalogFood[], q: string, limit = 80) {
     else if (name.startsWith(whole)) score += 30;
     else if (words.every((w) => new RegExp(`(^|[^a-z])${w.replace(/[^a-z0-9]/g, '.')}`).test(text))) score += 15;
     if (f.nodata) score -= 100;
+    else if (isDry(f)) score -= 50; // the cooked one is what's on the plate
     scored.push({ f, score, i });
   });
   return scored

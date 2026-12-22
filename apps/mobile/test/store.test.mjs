@@ -93,6 +93,16 @@ test('a food still answers to its Spanish name after being logged or saved', asy
   assert.ok((await find('banano')).includes('Banana'));
 });
 
+test('dry rice is for recipes: cooked comes first, and photos never match the dry one', async () => {
+  const db = await phone();
+  const per100 = { kcal: 360, protein_g: 7, carbs_g: 79, fat_g: 0.6 };
+  await meta.setMeta(db, 'pantry', JSON.stringify([{ id: 1, name: 'Arroz', per100 }, { id: 2, name: 'Arroz con leche', per100: { ...per100, kcal: 130 } }]));
+  const names = D.searchFoods(await food.catalog(db), 'arroz').map((f) => f.name);
+  assert.ok(names.indexOf('White rice (cooked)') < names.indexOf('Arroz'));
+  const seen = (await recipes.pantry(db)).map((p) => p.name);
+  assert.deepEqual([seen.includes('Arroz'), seen.includes('Arroz con leche')], [false, true]);
+});
+
 test('a meal can be logged for yesterday, moved, and repeated', async () => {
   const db = await phone();
   const y = D.addDays(food.today(), -1);

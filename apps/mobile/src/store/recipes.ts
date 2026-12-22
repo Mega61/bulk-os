@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { fold, type FoodDef, type Item, type Per100 } from '@/domain/food';
+import { fold, isDry, type FoodDef, type Item, type Per100 } from '@/domain/food';
 
 import { request } from './api';
 import { catalog, saveFood } from './food';
@@ -159,7 +159,7 @@ export type PantryFood = { name: string; per100: Per100 };
  * likeliest go first: batches and what you eat, your labels, your recipes, then the rest of the pantry.
  */
 export async function pantry(db: SQLiteDatabase): Promise<PantryFood[]> {
-  const all = (await catalog(db)).filter((f) => !f.nodata && f.source !== 'generic' && f.source !== 'recent');
+  const all = (await catalog(db)).filter((f) => !f.nodata && f.source !== 'generic' && f.source !== 'recent' && !isDry(f));
   const recipes: Recipe[] = JSON.parse((await getMeta(db, 'recipes')) ?? '[]');
   const out = new Map<string, PantryFood>();
   const add = (name: string, per100: Per100) => {
