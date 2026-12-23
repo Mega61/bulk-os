@@ -52,6 +52,7 @@ function Root() {
           contentStyle: { backgroundColor: C.bg },
         }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="add" options={{ title: 'Add food' }} />
         <Stack.Screen name="preview/[key]" options={{ title: 'Preview' }} />
         <Stack.Screen name="session/[key]" options={{ title: 'Session' }} />
         <Stack.Screen name="summary/[id]" options={{ title: 'Summary', headerBackVisible: false }} />

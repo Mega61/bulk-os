@@ -116,6 +116,23 @@ test('a meal can be logged for yesterday, moved, and repeated', async () => {
   assert.equal((await food.recentMeals(db)).length, 1); // same foods once
 });
 
+test('the plate: tap on, tap off, and a refresh never moves the rows', () => {
+  const [egg, rice] = [item('Huevo', 50), item('Arroz', 150)];
+  let p = D.toggleOnPlate([], [egg]);
+  p = D.toggleOnPlate(p, [{ ...egg, grams: 200 }, rice]); // a meal adds only what's missing
+  assert.deepEqual(p.map((i) => [i.name, i.grams]), [['Huevo', 50], ['Arroz', 150]]);
+  assert.deepEqual(D.toggleOnPlate(p, [item('HUEVO')]).map((i) => i.name), ['Arroz']);
+  assert.deepEqual(D.toggleOnPlate(p, [egg, rice]), []);
+  const twice = [{ ...item('Leche', 100), kcal: 60 }, { ...item('leche', 300), kcal: 40 }];
+  const [milk, ...rest] = D.plateOf(twice);
+  assert.equal(rest.length, 0);
+  assert.equal(milk.grams, 400);
+  assert.equal(D.totals([milk]).kcal, D.totals(twice).kcal);
+  const c = (name, kcal = 1) => ({ ...item(name), kcal, source: 'pantry' });
+  const kept = D.keepOrder([c('a'), c('b'), c('gone')], [c('new'), c('b', 9), c('a')]);
+  assert.deepEqual(kept.map((f) => [f.name, f.kcal]), [['a', 1], ['b', 9], ['new', 1]]);
+});
+
 test('saving while something else is writing does not fail', async () => {
   const db = await phone();
   await Promise.all(Array.from({ length: 8 }, (_, i) => food.saveMeal(db, meal({ items: [item(`f${i}`)] }))));

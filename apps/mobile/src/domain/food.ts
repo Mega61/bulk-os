@@ -169,6 +169,38 @@ export function totals(items: Item[]) {
   return t;
 }
 
+// ---------- the plate being put together on the Add food screen ----------
+
+/** A food's portion as a meal item: the grams you had last time, else its serving, else 100 g. */
+export const portion = (f: FoodDef): Item => ({ name: f.name, grams: Math.round(f.serving_g ?? 100), kcal: f.kcal, protein_g: f.protein_g, carbs_g: f.carbs_g, fat_g: f.fat_g });
+
+/** The plate entry of a food, whatever its accents or capitals. */
+export const onPlate = (plate: Item[], name: string) => plate.find((i) => fold(i.name) === fold(name));
+
+/** One line per food. The same food twice in a meal adds up, keeping its calories right. */
+export function plateOf(items: Item[]): Item[] {
+  const out: Item[] = [];
+  for (const it of items) {
+    const at = out.findIndex((x) => fold(x.name) === fold(it.name));
+    if (at < 0) {
+      out.push({ ...it });
+      continue;
+    }
+    const a = out[at];
+    const grams = a.grams + it.grams;
+    const mix = (k: keyof Per100) => (grams > 0 ? (a[k] * a.grams + it[k] * it.grams) / grams : a[k]);
+    out[at] = { name: a.name, grams, kcal: mix('kcal'), protein_g: mix('protein_g'), carbs_g: mix('carbs_g'), fat_g: mix('fat_g') };
+  }
+  return out;
+}
+
+/** Tap a food or a whole meal: adds what's missing; tapped again when it's all there, takes it off. */
+export function toggleOnPlate(plate: Item[], items: Item[]): Item[] {
+  const meal = plateOf(items);
+  if (meal.every((i) => onPlate(plate, i.name))) return plate.filter((p) => !onPlate(meal, p.name));
+  return [...plate, ...meal.filter((i) => !onPlate(plate, i.name))];
+}
+
 /** Grams step for the +/− buttons. */
 export const gramStep = (g: number) => (g < 50 ? 5 : g < 200 ? 10 : 25);
 
@@ -214,6 +246,19 @@ export function searchFoods(all: CatalogFood[], q: string, limit = 80) {
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .slice(0, limit)
     .map((x) => x.f);
+}
+
+/** A refreshed list without moving what's already on screen: a row must not slide away under the finger. */
+export function keepOrder(shown: CatalogFood[] | null, fresh: CatalogFood[]): CatalogFood[] {
+  if (!shown) return fresh;
+  const left = new Map(fresh.map((f) => [fold(f.name), f]));
+  const out: CatalogFood[] = [];
+  for (const f of shown) {
+    const now = left.get(fold(f.name));
+    if (now) out.push(now);
+    left.delete(fold(f.name));
+  }
+  return [...out, ...left.values()];
 }
 
 /** When a meal of this slot usually happens on `day` (YYYY-MM-DD), for logging a past day. */
