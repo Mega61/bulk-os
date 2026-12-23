@@ -1,17 +1,17 @@
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { fold, SLOTS, slotFor as guessSlot, slotName, slotsFor, slotStamp, totals, type FoodDef, type Item, type SlotKey, type TrainingDay } from '@/domain/food';
+import { fold, slotFor as guessSlot, slotName, slotsFor, slotStamp, totals, type FoodDef, type Item, type SlotKey, type TrainingDay } from '@/domain/food';
 import { loadTargets, type Targets } from '@/store/api';
 import { analyzePhoto, deleteMeal, localStamp, mealsOn, saveMeal, today, trainingToday, type Meal } from '@/store/food';
 import { loadRecipes, openBatch, pantry, refreshPantry, saveIngredient, servingItem, type Recipe } from '@/store/recipes';
 import { syncAll } from '@/store/sync';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
 import { FoodForm } from '@/ui/FoodForm';
-import { ApplyLabelSheet, Busy, MealSheet, QuickAddSheet, type MealDraft } from '@/ui/FoodSheets';
+import { ApplyLabelSheet, Busy, MealSheet, type MealDraft } from '@/ui/FoodSheets';
 import { Button, Icon, ProgressBar } from '@/ui/kit';
 import { CookSheet, RecipeEditor, RecipesSheet } from '@/ui/RecipeSheets';
 import { pickPhoto, snap } from '@/ui/snap';
@@ -22,8 +22,7 @@ const sentence = (e: unknown) => (e as Error).message.replace(/\.?$/, '.');
 
 type Flow =
   | { kind: 'busy'; label: string }
-  | { kind: 'meal'; draft: MealDraft; error?: string; undated?: boolean; pickFirst?: boolean; rev?: number }
-  | { kind: 'quick'; slot: SlotKey }
+  | { kind: 'meal'; draft: MealDraft; error?: string; undated?: boolean; rev?: number }
   | { kind: 'label'; guess: Partial<FoodDef>; error?: string }
   | { kind: 'recipes' }
   | { kind: 'recipe'; recipe: Recipe | null }
@@ -35,7 +34,7 @@ const r0 = (n: number) => Math.round(n);
 
 export default function Food() {
   const db = useSQLiteContext();
-  const { slot: slotParam } = useLocalSearchParams<{ slot?: SlotKey }>();
+  const { day: loggedDay, at: loggedAt } = useLocalSearchParams<{ day?: string; at?: string }>();
   const [t, setT] = useState<Targets | null>(null);
   const [meals, setMeals] = useState<Meal[]>([]);
   const [flow, setFlow] = useState<Flow>(null);
@@ -43,7 +42,7 @@ export default function Food() {
   const [day, setDay] = useState(today());
   const isToday = day === today();
   const daySlots = slotsFor(training);
-  const handledSlot = useRef<string | undefined>(undefined);
+  const handledLog = useRef<string | undefined>(undefined);
   // Closing the "reading…" sheet cancels: a late answer must not pop a sheet open again.
   const reading = useRef(0);
   const close = () => {
@@ -78,13 +77,12 @@ export default function Food() {
       // Shared pantry and recipes, for the food search and photo matching.
       refreshPantry(db).catch(() => {});
       loadRecipes(db).catch(() => {});
-      // From a meal reminder: jump straight to quick add for that meal.
-      if (slotParam && handledSlot.current !== slotParam && SLOTS.some((s) => s.key === slotParam)) {
-        handledSlot.current = slotParam;
-        setDay(today());
-        setFlow({ kind: 'quick', slot: slotParam });
+      // Back from Add food: show the day it went to, so a meal logged for yesterday doesn't seem to vanish.
+      if (loggedDay && loggedAt && handledLog.current !== loggedAt) {
+        handledLog.current = loggedAt;
+        setDay(loggedDay);
       }
-    }, [db, slotParam]),
+    }, [db, loggedDay, loggedAt]),
   );
 
   const sum = totals(meals.flatMap((m) => m.items));
@@ -101,7 +99,6 @@ export default function Food() {
     return { slot, eaten_at: slotStamp(day, slot) };
   };
   const draft = (d: Partial<MealDraft>): MealDraft => ({ ...start(), note: null, source: 'manual', photo_uri: null, items: [], ...d });
-  const at = (slot: SlotKey) => (isToday ? { slot } : { slot, eaten_at: slotStamp(day, slot) });
 
   const sync = () => {
     syncAll(db).catch(() => {});
@@ -214,7 +211,7 @@ export default function Food() {
           <Button label="Gallery" icon="image-outline" size="lg" kind="tonal" onPress={() => photoMeal('gallery')} />
         </View>
         <View style={styles.actions}>
-          <Button label="Quick add" kind="tonal" icon="lightning-bolt" style={{ flex: 1 }} onPress={() => setFlow({ kind: 'quick', slot: start().slot })} />
+          <Button label="Add food" kind="tonal" icon="plus" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/add', params: { day, slot: start().slot } })} />
           <Button label="Scan label" kind="outline" icon="barcode-scan" style={{ flex: 1 }} onPress={scanLabel} />
         </View>
         <Button label="Recipes" kind="outline" icon="chef-hat" style={{ marginTop: S.sm }} onPress={() => setFlow({ kind: 'recipes' })} />
@@ -242,7 +239,7 @@ export default function Food() {
           {!meals.length ? (
             <View style={styles.empty}>
               <Icon name="food-outline" color={C.muted} />
-              <Text style={[T.body, { color: C.muted, flex: 1 }]}>{isToday ? 'Nothing logged today. Snap your next plate or quick-add a meal.' : 'Nothing logged this day. Quick add can repeat a recent meal.'}</Text>
+              <Text style={[T.body, { color: C.muted, flex: 1 }]}>{isToday ? 'Nothing logged today. Snap your next plate or add food.' : 'Nothing logged this day. Add food can repeat a recent meal.'}</Text>
             </View>
           ) : null}
         </View>
@@ -256,7 +253,6 @@ export default function Food() {
           error={flow.error}
           undated={flow.undated}
           onReread={(d, hint) => readPlate(d, hint)}
-          pickFirst={flow.pickFirst}
           slots={daySlots}
           onSave={save}
           onClose={() => setFlow(null)}
@@ -268,18 +264,6 @@ export default function Food() {
                   await afterChange();
                 }
               : undefined
-          }
-        />
-      ) : null}
-      {flow?.kind === 'quick' ? (
-        <QuickAddSheet
-          slot={flow.slot}
-          onClose={() => setFlow(null)}
-          onBlank={() =>
-            setFlow({ kind: 'meal', pickFirst: true, draft: draft(at(flow.slot)) })
-          }
-          onPick={(tpl) =>
-            setFlow({ kind: 'meal', draft: draft({ ...at(flow.slot), note: tpl.name, source: 'template', items: tpl.items }) })
           }
         />
       ) : null}

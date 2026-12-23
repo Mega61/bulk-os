@@ -114,7 +114,7 @@ export async function scheduleMealReminders(db: SQLiteDatabase, now = new Date()
         content: {
           title: `${slot.name} time`,
           body: perMeal && slot.key !== 'preworkout' ? `Aim for ~${perMeal} g protein. Tap to log it.` : 'Tap to log it.',
-          data: { url: `bulkos://food?slot=${slot.key}` },
+          data: { url: `bulkos://add?slot=${slot.key}` },
         },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: 'meals' },
       });

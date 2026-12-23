@@ -103,6 +103,7 @@ export function MachineSection({ exercise, value, unit, onChange }: { exercise: 
 
       {shot ? (
         <Sheet
+          modal
           onClose={() => {
             discardFile(shot.uri);
             setShot(null);
@@ -116,7 +117,7 @@ export function MachineSection({ exercise, value, unit, onChange }: { exercise: 
       ) : null}
 
       {adding ? (
-        <Sheet onClose={() => setAdding(false)}>
+        <Sheet modal onClose={() => setAdding(false)}>
           <Text style={T.title}>New machine</Text>
           <NameInput
             onSave={async (n) => {
@@ -130,7 +131,7 @@ export function MachineSection({ exercise, value, unit, onChange }: { exercise: 
       ) : null}
 
       {open && viewing ? (
-        <Sheet onClose={() => setOpen(null)}>
+        <Sheet modal onClose={() => setOpen(null)}>
           <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={T.title}>{label(viewing.name)}</Text>
             {photo ? (

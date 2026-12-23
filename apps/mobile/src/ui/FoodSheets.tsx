@@ -3,8 +3,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { gramStep, isDry, searchFoods, SLOTS, slotName, slotStamp, TEMPLATES, totals, type CatalogFood, type FoodDef, type Item, type SlotKey } from '@/domain/food';
-import { catalog, deleteFood, recentMeals, today, type Meal } from '@/store/food';
+import { gramStep, isDry, keepOrder, searchFoods, SLOTS, slotStamp, totals, type CatalogFood, type FoodDef, type Item, type SlotKey } from '@/domain/food';
+import { catalog, deleteFood, today, type Meal } from '@/store/food';
 import { refreshPantry, saveIngredient } from '@/store/recipes';
 
 import { FoodForm } from './FoodForm';
@@ -33,7 +33,6 @@ export function MealSheet({
   draft,
   error,
   undated,
-  pickFirst,
   slots = SLOTS,
   onSave,
   onReread,
@@ -43,7 +42,6 @@ export function MealSheet({
   draft: MealDraft;
   error?: string;
   undated?: boolean; // a gallery photo without a date: ask when it was
-  pickFirst?: boolean; // empty meal: open the food search straight away
   slots?: typeof SLOTS; // today's sensible slots; the meal's own slot is always shown
   onSave: (m: MealDraft) => void;
   onReread?: (m: MealDraft, hint: string) => void; // photo meals: read the picture again with a hint
@@ -52,7 +50,7 @@ export function MealSheet({
 }) {
   const [slot, setSlot] = useState<SlotKey>(draft.slot);
   const [items, setItems] = useState<Item[]>(draft.items);
-  const [picking, setPicking] = useState<number | 'new' | null>(pickFirst ? 'new' : null);
+  const [picking, setPicking] = useState<number | 'new' | null>(null);
   const [at, setAt] = useState(draft.eaten_at);
   const [timeSet, setTimeSet] = useState(!!draft.id);
   const [hint, setHint] = useState('');
@@ -171,7 +169,7 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
   const [all, setAll] = useState<CatalogFood[] | null>(null);
   const [q, setQ] = useState('');
   const [form, setForm] = useState<{ food: Partial<CatalogFood>; pick: boolean } | null>(null);
-  const load = useCallback(() => catalog(db).then(setAll), [db]);
+  const load = useCallback(() => catalog(db).then((fresh) => setAll((was) => keepOrder(was, fresh))), [db]);
   useEffect(() => {
     load();
     // Pick up what the other phone added; the cached list is already on screen.
@@ -245,74 +243,6 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
   );
 }
 
-/** One-tap meals: what you ate lately, then the plan's defaults, the current slot first. */
-export function QuickAddSheet({
-  slot,
-  onPick,
-  onBlank,
-  onClose,
-}: {
-  slot: SlotKey;
-  onPick: (t: { name: string | null; items: Item[] }) => void;
-  onBlank: () => void;
-  onClose: () => void;
-}) {
-  const db = useSQLiteContext();
-  const [recent, setRecent] = useState<Meal[]>([]);
-  useEffect(() => {
-    recentMeals(db).then(setRecent);
-  }, [db]);
-  const again = [...recent].sort((a, b) => Number(b.slot === slot) - Number(a.slot === slot)).slice(0, 8);
-  const ordered = [...TEMPLATES].sort((a, b) => Number(b.slot === slot) - Number(a.slot === slot));
-  return (
-    <Sheet onClose={onClose} tall>
-      <Text style={T.title}>Quick add</Text>
-      <ScrollView style={{ marginTop: S.md }}>
-        <Pressable style={styles.pickRow} onPress={onBlank} android_ripple={{ color: C.lineSoft }}>
-          <Icon name="magnify" color={C.accent} />
-          <View style={{ flex: 1 }}>
-            <Text style={T.bodyStrong}>From my foods</Text>
-            <Text style={T.caption}>Labels you both scanned, batches and the basics</Text>
-          </View>
-          <Icon name="chevron-right" color={C.muted} />
-        </Pressable>
-        {again.length ? <Text style={[T.label, styles.group]}>Again</Text> : null}
-        {again.map((m) => {
-          const mt = totals(m.items);
-          return (
-            <Pressable key={m.id} style={styles.pickRow} onPress={() => onPick({ name: m.note, items: m.items })} android_ripple={{ color: C.lineSoft }}>
-              <View style={{ flex: 1 }}>
-                <Text style={T.bodyStrong} numberOfLines={1}>
-                  {m.items.map((i) => i.name).join(', ')}
-                </Text>
-                <Text style={T.caption}>
-                  {dayLabel(m.eaten_at.slice(0, 10))} · {slotName(m.slot)} · {r0(mt.kcal)} kcal · {r0(mt.protein_g)} g protein
-                </Text>
-              </View>
-              <Icon name="chevron-right" color={C.muted} />
-            </Pressable>
-          );
-        })}
-        <Text style={[T.label, styles.group]}>From the plan</Text>
-        {ordered.map((t) => {
-          const tt = totals(t.items);
-          return (
-            <Pressable key={t.name} style={styles.pickRow} onPress={() => onPick(t)} android_ripple={{ color: C.lineSoft }}>
-              <View style={{ flex: 1 }}>
-                <Text style={T.bodyStrong}>{t.name}</Text>
-                <Text style={T.caption}>
-                  {SLOTS.find((s) => s.key === t.slot)?.name} · {r0(tt.kcal)} kcal · {r0(tt.protein_g)} g protein
-                </Text>
-              </View>
-              <Icon name="chevron-right" color={C.muted} />
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-    </Sheet>
-  );
-}
-
 /** After scanning a label: pick the item it really was in a meal already logged today (grams are kept). */
 export function ApplyLabelSheet({
   food,
@@ -364,7 +294,6 @@ const styles = StyleSheet.create({
   gInput: { color: C.text, fontFamily: F.display, fontSize: 20, width: 56, textAlign: 'center', padding: 0, fontVariant: ['tabular-nums'] },
   search: { color: C.text, fontSize: 17, minHeight: 52, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: C.surface2 },
   pickRow: { flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 60, paddingHorizontal: S.sm, borderBottomWidth: 1, borderBottomColor: C.lineSoft },
-  group: { marginTop: S.lg, marginBottom: S.xs },
   reread: { flexDirection: 'row', alignItems: 'center', gap: S.sm, marginTop: S.md, borderRadius: R.md, backgroundColor: C.surface2, overflow: 'hidden' },
   photo: { width: 64, height: 56 },
   hint: { flex: 1, minHeight: 56, color: C.text, fontSize: 15 },

@@ -306,6 +306,9 @@ Corners are firm but soft. Chips, thumbnails and the unit switch use 8 dp; butto
 
 ## Components
 
+### Sheets
+One sheet is one Android window. A sheet opened from inside another covers it in the same window (`Sheet` does this by itself; pass `modal` only when it sits inside a ScrollView). Anything with a list to pick from and more than one step, such as adding food, is a screen.
+
 ### Buttons
 Big, condensed and committed.
 - **Shape:** 12 dp radius at 52 dp tall (md). Large buttons are 16 dp radius at 64 dp tall. Icon then label with an 8 dp gap; icons are 20 dp (24 dp on large).
