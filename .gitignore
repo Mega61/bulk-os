@@ -18,3 +18,4 @@ apps/mobile/src/private/
 
 # design review captures
 apps/mobile/.impeccable/review/
+.preview-app/
