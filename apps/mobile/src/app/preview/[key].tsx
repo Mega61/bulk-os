@@ -8,6 +8,7 @@ import { blockWeek, estimateMinutes, planNext, setsPerMuscle, targetFor } from '
 import { PRIMARY, SESSIONS, type SessionKey } from '@/domain/program';
 import { loadIn } from '@/domain/loads';
 import type { Unit } from '@/domain/units';
+import { useDistUnit } from '@/store/distUnit';
 import { plannedCardio } from '@/store/cardioPlan';
 import { exerciseContext, type ExerciseContext } from '@/store/history';
 import { setCurrentMachine } from '@/store/machines';
@@ -201,13 +202,14 @@ function Preview() {
 }
 
 function CardioRow({ when, plan }: { when: CardioWhen; plan: CardioPlan }) {
+  const dist = useDistUnit();
   return (
     <View style={styles.row}>
       <View style={styles.cardioIcon}>
         <Icon name={(CARDIO[plan.kind] ?? CARDIO.other).icon as never} size={28} color={C.muted} />
       </View>
       <View style={{ flex: 1, paddingVertical: S.sm }}>
-        <Text style={T.bodyStrong}>{planLabel(plan)}</Text>
+        <Text style={T.bodyStrong}>{planLabel(plan, dist)}</Text>
         <Text style={T.caption}>
           {when === 'before' ? 'Before lifting' : 'After lifting'}
           {plan.note ? ` · ${plan.note}` : ''}

@@ -3,8 +3,9 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { CARDIO, FIELD, whenNote, whenOf, type CardioField, type CardioKind, type CardioPlan, type CardioWhen } from '@/domain/cardio';
+import { CARDIO, FIELD, fieldDefault, fieldUnit, showField, storeField, whenNote, whenOf, type CardioField, type CardioKind, type CardioPlan, type CardioWhen, type DistUnit } from '@/domain/cardio';
 import type { CardioRow } from '@/store/db';
+import { saveDistUnit, useDistUnit } from '@/store/distUnit';
 import { getMeta, markDeleted, setMeta } from '@/store/meta';
 import { rememberCardio } from '@/store/cardioPlan';
 
@@ -12,6 +13,13 @@ import { Button, Chip, Stepper, type IconName } from './kit';
 import { C, S, T } from './theme';
 
 type Values = Partial<Record<CardioField, string>>;
+/** Stored values (km) as the fields show them. */
+const shown = (v: Partial<Record<CardioField, number | string | null>>, u: DistUnit): Values =>
+  Object.fromEntries(
+    Object.entries(v)
+      .filter(([, x]) => x != null && Number.isFinite(Number(x)))
+      .map(([f, x]) => [f, String(showField(f as CardioField, Number(x), u))]),
+  );
 
 function localStamp() {
   const d = new Date();
@@ -43,7 +51,8 @@ export function CardioSheet({
 }) {
   const db = useSQLiteContext();
   const [kind, setKind] = useState<CardioKind>('stairmaster');
-  const [vals, setVals] = useState<Values>({});
+  const unit = useDistUnit();
+  const [vals, setVals] = useState<Values>({}); // as typed, in the chosen unit
   const [when, setWhen] = useState<CardioWhen | undefined>(defaultWhen);
 
   // Last used kind and its values, so a repeat session is one tap.
@@ -52,41 +61,56 @@ export function CardioSheet({
     (async () => {
       if (editing) {
         const k = (editing.kind in CARDIO ? editing.kind : 'other') as CardioKind;
-        const v: Values = {};
-        for (const f of CARDIO[k].fields) if (editing[f] != null) v[f] = String(editing[f]);
         setWhen(whenOf(editing.notes) ?? (editing.workout_id ? 'before' : undefined));
         setKind(k);
-        setVals(v);
+        setVals(shown(Object.fromEntries(CARDIO[k].fields.map((f) => [f, editing[f]])), unit));
         return;
       }
       if (plan) {
-        const v: Values = { minutes: String(plan.minutes) };
-        for (const f of ['speed', 'incline', 'level'] as const) if (plan[f] != null) v[f] = String(plan[f]);
         setWhen(defaultWhen);
         setKind(plan.kind);
-        setVals(v);
+        setVals(shown({ minutes: plan.minutes, speed: plan.speed, incline: plan.incline, level: plan.level }, unit));
         return;
       }
       const k = ((await getMeta(db, 'cardio:kind')) as CardioKind) || 'stairmaster';
       setWhen(defaultWhen);
       setKind(k);
       const raw = await getMeta(db, `cardio:last:${k}`);
-      setVals(raw ? JSON.parse(raw) : {});
+      setVals(raw ? shown(JSON.parse(raw), unit) : {});
     })();
+    // Switching units converts what's typed (setUnit); it must not load the fields again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, visible, defaultWhen, editing, plan]);
 
   const pick = async (k: CardioKind) => {
     setKind(k);
     const raw = await getMeta(db, `cardio:last:${k}`);
-    const last: Values = raw ? JSON.parse(raw) : {};
+    const last: Values = raw ? shown(JSON.parse(raw), unit) : {};
     // A planned block keeps its minutes whatever machine is free.
     setVals(plan ? { ...last, minutes: vals.minutes ?? String(plan.minutes) } : last);
   };
 
-  const value = (f: CardioField) => vals[f] ?? String(FIELD[f].def);
+  const value = (f: CardioField) => vals[f] ?? String(fieldDefault(f, unit));
   const num = (f: CardioField) => {
     const n = parseFloat(value(f).replace(',', '.'));
     return Number.isNaN(n) ? null : n;
+  };
+  /** The typed value in km. Untouched fields of an old entry keep their exact number. */
+  const stored = (f: CardioField) => {
+    const n = num(f);
+    if (n === null) return null;
+    const was = editing?.[f];
+    return was != null && showField(f, was, unit) === n ? was : storeField(f, n, unit);
+  };
+  const setUnit = (u: DistUnit) => {
+    if (u === unit) return;
+    const next = { ...vals };
+    for (const f of ['distance_km', 'speed'] as const) {
+      const n = num(f);
+      if (vals[f] !== undefined && n !== null) next[f] = String(Math.round(showField(f, stored(f)!, u) * 100) / 100);
+    }
+    setVals(next);
+    saveDistUnit(db, u);
   };
   const fields = CARDIO[kind].fields;
   const minutes = num('minutes');
@@ -96,7 +120,7 @@ export function CardioSheet({
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       return;
     }
-    const get = (f: CardioField) => (fields.includes(f) ? num(f) : null);
+    const get = (f: CardioField) => (fields.includes(f) ? stored(f) : null);
     if (editing) {
       await db.runAsync(
         'UPDATE cardio SET kind = ?, minutes = ?, speed = ?, incline = ?, level = ?, distance_km = ?, steps = ?, notes = ? WHERE id = ?',
@@ -139,7 +163,7 @@ export function CardioSheet({
       await rememberCardio(db, sessionKey, when, p);
     }
     await setMeta(db, 'cardio:kind', kind);
-    await setMeta(db, `cardio:last:${kind}`, JSON.stringify(Object.fromEntries(fields.map((f) => [f, value(f)]))));
+    await setMeta(db, `cardio:last:${kind}`, JSON.stringify(Object.fromEntries(fields.map((f) => [f, stored(f)]))));
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     onSaved();
     onClose();
@@ -164,17 +188,23 @@ export function CardioSheet({
                 ))}
               </View>
             ) : null}
+            {fields.includes('distance_km') ? (
+              <View style={styles.kinds}>
+                <Chip label="km" selected={unit === 'km'} onPress={() => setUnit('km')} />
+                <Chip label="miles" selected={unit === 'mi'} onPress={() => setUnit('mi')} />
+              </View>
+            ) : null}
             <View style={{ gap: S.md, marginTop: S.lg }}>
               {fields.map((f) => (
                 <View key={f} style={{ gap: 4 }}>
                   <Text style={T.label}>{FIELD[f].label}</Text>
                   <Stepper
-                    label={FIELD[f].unit}
+                    label={fieldUnit(f, unit)}
                     value={value(f)}
                     keyboard={FIELD[f].keyboard}
                     onChange={(v) => setVals({ ...vals, [f]: v })}
                     onStep={(d) => {
-                      const n = num(f) ?? FIELD[f].def;
+                      const n = num(f) ?? fieldDefault(f, unit);
                       const next = Math.max(0, Math.round((n + d * FIELD[f].step) * 10) / 10);
                       setVals({ ...vals, [f]: String(next) });
                     }}

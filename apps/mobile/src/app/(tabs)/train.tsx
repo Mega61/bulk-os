@@ -8,6 +8,7 @@ import { BLOCK, SESSIONS, sessionName, WEEKDAY_SESSION, WEEKS, type SessionKey }
 import { CARDIO, cardioLabel, type CardioKind } from '@/domain/cardio';
 import { fmtDay, fmtDayLong } from '@/ui/format';
 import type { CardioRow, WorkoutRow } from '@/store/db';
+import { useDistUnit } from '@/store/distUnit';
 import { minutesBetween } from '@/store/sets';
 import { syncAll } from '@/store/sync';
 import { CardioSheet } from '@/ui/CardioSheet';
@@ -17,6 +18,7 @@ import { C, R, S, T } from '@/ui/theme';
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export default function Train() {
+  const dist = useDistUnit();
   const db = useSQLiteContext();
   const week = blockWeek();
   const [history, setHistory] = useState<(WorkoutRow & { sets: number })[]>([]);
@@ -98,7 +100,7 @@ export default function Train() {
           <Pressable key={c.id} style={styles.histRow} onPress={() => setEditing(c)} accessibilityHint="Edit" android_ripple={{ color: C.lineSoft }}>
             <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
             <View style={{ flex: 1, marginLeft: S.sm }}>
-              <Text style={T.bodyStrong}>{cardioLabel(c)}</Text>
+              <Text style={T.bodyStrong}>{cardioLabel(c, dist)}</Text>
               <Text style={T.caption}>{fmtDayLong(c.created_at)} · {c.created_at.slice(11, 16)}</Text>
             </View>
           </Pressable>

@@ -20,6 +20,17 @@ export const FIELD: Record<CardioField, { label: string; unit: string; step: num
   steps: { label: 'Steps', unit: 'steps', step: 50, def: 500, keyboard: 'number-pad' },
 };
 
+// Kept in km and km/h everywhere; the console of some machines counts in miles, so typing and showing can too.
+export type DistUnit = 'km' | 'mi';
+const KM_PER_MI = 1.609344;
+export const inMiles = (f: CardioField, u: DistUnit) => u === 'mi' && (f === 'distance_km' || f === 'speed');
+export const fieldUnit = (f: CardioField, u: DistUnit) => (inMiles(f, u) ? (f === 'speed' ? 'mph' : 'mi') : FIELD[f].unit);
+export const fieldDefault = (f: CardioField, u: DistUnit) => (inMiles(f, u) ? (f === 'speed' ? 3.5 : 0.5) : FIELD[f].def);
+/** Stored value → what the machine shows. */
+export const showField = (f: CardioField, v: number, u: DistUnit) => (inMiles(f, u) ? Math.round((v / KM_PER_MI) * 100) / 100 : v);
+/** What was typed → stored value. */
+export const storeField = (f: CardioField, v: number, u: DistUnit) => (inMiles(f, u) ? Math.round(v * KM_PER_MI * 1000) / 1000 : v);
+
 // Before or after the lifting, stored in cardio.notes so it syncs without a server migration.
 export type CardioWhen = 'before' | 'after';
 export const whenNote = (w: CardioWhen) => `${w} lifting`;
@@ -30,16 +41,16 @@ export const whenOf = (notes: string | null | undefined): CardioWhen | null =>
 export type CardioPlan = { kind: CardioKind; minutes: number; speed?: number; incline?: number; level?: number; note?: string };
 export type SessionCardio = Partial<Record<CardioWhen, CardioPlan>>;
 
-export const planLabel = (p: CardioPlan) =>
-  cardioLabel({ kind: p.kind, minutes: p.minutes, speed: p.speed ?? null, incline: p.incline ?? null, level: p.level ?? null, distance_km: null });
+export const planLabel = (p: CardioPlan, u: DistUnit = 'km') =>
+  cardioLabel({ kind: p.kind, minutes: p.minutes, speed: p.speed ?? null, incline: p.incline ?? null, level: p.level ?? null, distance_km: null }, u);
 
-export function cardioLabel(c: { kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null; steps?: number | null }) {
+export function cardioLabel(c: { kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null; steps?: number | null }, u: DistUnit = 'km') {
   const k = CARDIO[c.kind as CardioKind] ?? CARDIO.other;
   const parts = [`${c.minutes} min`];
-  if (c.speed !== null) parts.push(`${c.speed} km/h`);
+  if (c.speed !== null) parts.push(`${showField('speed', c.speed, u)} ${fieldUnit('speed', u)}`);
   if (c.incline !== null) parts.push(`${c.incline}% incline`);
   if (c.level !== null) parts.push(`level ${c.level}`);
-  if (c.distance_km !== null) parts.push(`${c.distance_km} km`);
+  if (c.distance_km !== null) parts.push(`${showField('distance_km', c.distance_km, u)} ${fieldUnit('distance_km', u)}`);
   if (c.steps != null) parts.push(`${c.steps.toLocaleString('en-US')} steps`);
   return `${k.name} · ${parts.join(' · ')}`;
 }

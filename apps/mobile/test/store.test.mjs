@@ -2,6 +2,7 @@
 import './hooks.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -13,8 +14,8 @@ process.env.EXPO_PUBLIC_PEOPLE = 'juan:Juan:tj,maria:Maria:tm';
 
 const { openDb } = await import('./native.mjs');
 const S = (f) => import(`../src/${f}.ts`);
-const [dbm, meta, food, sets, sync, weights, photos, machines, history, profile, recipes, health, D, plan, prog, next, session, loads, gear, fixes, usuals] = await Promise.all(
-  ['store/db', 'store/meta', 'store/food', 'store/sets', 'store/sync', 'store/weights', 'store/photos', 'store/machines', 'store/history', 'store/profile', 'store/recipes', 'store/health', 'domain/food', 'domain/plan', 'domain/program', 'surfaces/next', 'store/sessionPlan', 'domain/loads', 'store/gear', 'store/fixes', 'store/usuals'].map(S),
+const [dbm, meta, food, sets, sync, weights, photos, machines, history, profile, recipes, health, D, plan, prog, next, session, loads, gear, fixes, usuals, shares, cardio] = await Promise.all(
+  ['store/db', 'store/meta', 'store/food', 'store/sets', 'store/sync', 'store/weights', 'store/photos', 'store/machines', 'store/history', 'store/profile', 'store/recipes', 'store/health', 'domain/food', 'domain/plan', 'domain/program', 'surfaces/next', 'store/sessionPlan', 'domain/loads', 'store/gear', 'store/fixes', 'store/usuals', 'store/shares', 'domain/cardio'].map(S),
 );
 
 async function phone(person = 'juan') {
@@ -392,6 +393,14 @@ test('block end, next block, split sleep, times', () => {
   assert.deepEqual(['7', '19.30', '1930', '25:00', 'x'].map(D.parseTime), ['07:00', '19:30', '19:30', null, null]);
 });
 
+test('cardio is kept in km and shown in the unit of the machine', () => {
+  const c = { kind: 'treadmill', minutes: 10, speed: 4.828, incline: null, level: null, distance_km: 0.805 };
+  assert.equal(cardio.cardioLabel(c, 'mi'), 'Treadmill · 10 min · 3 mph · 0.5 mi');
+  assert.equal(cardio.cardioLabel(c), 'Treadmill · 10 min · 4.828 km/h · 0.805 km');
+  assert.deepEqual([cardio.storeField('speed', 3, 'mi'), cardio.storeField('distance_km', 0.5, 'mi'), cardio.storeField('incline', 5, 'mi')], [4.828, 0.805, 5]);
+  for (let v = 0.05; v < 15; v += 0.05) assert.equal(cardio.showField('distance_km', cardio.storeField('distance_km', +v.toFixed(2), 'mi'), 'mi'), +v.toFixed(2));
+});
+
 test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, async (t) => {
   let api;
   const files = mkdtempSync(path.join(tmpdir(), 'bulk-'));
@@ -417,7 +426,7 @@ test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, asyn
     await addSet(old, 'w1', 0, { machine: 'Blue', kind: 'warmup' });
     await addSet(old, 'w1', 2, { machine: 'Blue', gear: 'belt' });
     await addSet(old, 'w1', 1);
-    await old.runAsync("INSERT INTO cardio (workout_id, kind, minutes, created_at) VALUES (NULL, 'treadmill', 20, ?)", stamp(1));
+    await old.runAsync("INSERT INTO cardio (workout_id, kind, minutes, speed, distance_km, created_at) VALUES (NULL, 'treadmill', 20, 4.828, 0.805, ?)", stamp(1));
     await food.saveFood(old, { name: 'Arepa', kcal: 200, protein_g: 5, carbs_g: 40, fat_g: 2, serving_g: 90 }, 'label');
     await food.saveMeal(old, meal({ eaten_at: stamp(1, '23:30:00'), note: '2 tortillas' }));
     await usuals.saveUsual(old, [item('Tortilla', 60), item('Queso', 40)]);
@@ -432,7 +441,7 @@ test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, asyn
     const dump = async (db) => ({
       w: await db.getAllAsync('SELECT * FROM workout'),
       s: await db.getAllAsync('SELECT slot_index, exercise, set_index, weight_kg, reps, machine, kind, gear, created_at FROM workout_set ORDER BY set_index'),
-      c: await db.getAllAsync('SELECT kind, minutes, created_at FROM cardio'),
+      c: await db.getAllAsync('SELECT kind, minutes, speed, distance_km, created_at FROM cardio'),
       f: await db.getAllAsync('SELECT name, kcal, serving_g FROM food'),
       m: await db.getAllAsync('SELECT id, eaten_at, slot, note FROM meal'),
       u: await usuals.loadUsuals(db),
@@ -485,6 +494,43 @@ test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, asyn
     const fresh = await phone();
     ok(await sync.syncAll(fresh));
     assert.equal((await fresh.getAllAsync("SELECT * FROM meal WHERE note = 'late'")).length, 1);
+  });
+
+  await t.test('a shared meal counts only after the other person confirms it, with their grams', async () => {
+    const pg = createRequire(new URL('../../api/package.json', import.meta.url))('pg');
+    const c = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await c.connect();
+    await c.query("INSERT INTO person (id, name, goal, kcal, protein_g_per_kg, fat_g, rate_min_kg, rate_max_kg) VALUES ('maria', 'Maria', 'lose', 1600, 2, 50, -0.4, -0.15) ON CONFLICT (id) DO NOTHING");
+    await c.end();
+    const [juan, maria] = [await phone('juan'), await phone('maria')];
+    const as = async (db, id) => (await meta.setMeta(db, 'person', id), await profile.initProfile(db), ok(await sync.syncAll(db)));
+    const m = { ...meal({ items: [item('Arroz', 200), item('Pollo', 150)] }), id: 'shared1' };
+    await food.saveMeal(juan, m);
+    await usuals.saveUsual(juan, m.items, 'Almuerzo');
+    await shares.shareMeal(juan, m, 'maria');
+    await as(juan, 'juan');
+    await as(maria, 'maria');
+    const [got] = await shares.loadShares(maria);
+    assert.deepEqual([got.from, got.slot, got.eaten_at, got.items.map((i) => i.grams)], ['Juan', 'lunch', m.eaten_at, [200, 150]]);
+    assert.equal((await food.mealsOn(maria)).length, 0);
+    assert.equal((await shares.sharedUsuals(maria, [])).find((u) => u.name === 'Almuerzo').from, 'Juan');
+    const mine = got.items.map((i) => ({ ...i, grams: 100 }));
+    await usuals.saveUsual(maria, mine, 'Almuerzo'); // her own portions replace his in the list
+    assert.ok(!(await shares.sharedUsuals(maria, await usuals.loadUsuals(maria))).some((u) => u.name === 'Almuerzo'));
+    await shares.answerShare(maria, got.id, { ...got, note: null, source: 'shared', photo_uri: null, items: mine });
+    assert.equal((await shares.loadShares(maria)).length, 0);
+    await as(maria, 'maria');
+    await as(maria, 'maria');
+    assert.deepEqual((await food.mealsOn(maria)).map((x) => x.items.map((i) => i.grams)), [[100, 100]]);
+    assert.equal((await shares.loadShares(maria)).length, 0);
+    await shares.shareMeal(maria, { ...m, id: 'back1' }, 'juan'); // and the other way
+    await as(maria, 'maria');
+    await as(juan, 'juan');
+    const [back] = await shares.loadShares(juan);
+    assert.equal(back.from, 'Maria');
+    await shares.answerShare(juan, back.id, null);
+    await as(juan, 'juan');
+    assert.deepEqual([(await shares.loadShares(juan)).length, (await food.mealsOn(juan)).some((x) => x.id === back.id)], [0, false]);
   });
 
   await t.test('offline: says so, keeps weigh-ins, sends them later', async () => {

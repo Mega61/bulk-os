@@ -12,7 +12,7 @@ import { setsPerMuscle } from '@/domain/plan';
 import { PRIMARY } from '@/domain/program';
 import { showKg, type Unit } from '@/domain/units';
 import { OPENSCALE_WEBHOOK, request } from '@/store/api';
-import { applyKcal, loadCoach, type Coach } from '@/store/coach';
+import { applyKcal, loadReview, type Review } from '@/store/coach';
 import { localStamp, today } from '@/store/food';
 import { liftTrends, setsBetween, type LiftTrend } from '@/store/history';
 import { apiToken } from '@/store/profile';
@@ -33,6 +33,7 @@ type Status = {
   photos: { count: number } | null;
   health: { last: string | null; received: string | null } | null;
 };
+const TONE = { good: C.done, warn: C.warn, info: C.text };
 type Muscle = { muscle: string; now: number; before: number };
 
 /** "just now", "3 h ago", "2 days ago" */
@@ -53,7 +54,7 @@ function monday() {
 export default function Progress() {
   const db = useSQLiteContext();
   const [w, setW] = useState<{ data: Weights | null; offline: boolean; waiting: LocalWeighIn[] } | null>(null);
-  const [coach, setCoach] = useState<Coach | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
   const [lifts, setLifts] = useState<LiftTrend[]>([]);
   const [muscles, setMuscles] = useState<Muscle[]>([]);
   const [units, setUnits] = useState<Record<string, Unit>>({});
@@ -68,7 +69,7 @@ export default function Progress() {
 
   const loadServer = useCallback(async () => {
     setW(await loadWeights(db));
-    setCoach(await loadCoach(db));
+    setReview(await loadReview(db));
     setStatus(await request<Status>('/v1/status').catch(() => null));
     setState(await syncState(db));
   }, [db]);
@@ -119,6 +120,48 @@ export default function Progress() {
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
+      {review ? (
+        <Card style={{ marginBottom: S.xl }}>
+          <Text style={[T.headline, { color: TONE[review.verdict.tone] }]}>{review.verdict.title}</Text>
+          <Text style={[T.body, { color: C.muted, marginTop: S.xs }]}>{review.verdict.body}</Text>
+          {review.todos.map((t, i) => (
+            <View key={t.title} style={styles.todo}>
+              <Text style={[T.title, { width: 24, color: C.muted }]}>{i + 1}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={T.bodyStrong}>{t.title}</Text>
+                <Text style={[T.caption, { marginTop: 2 }]}>{t.body}</Text>
+                {t.kcal ? (
+                  <Button
+                    label={`Set ${t.kcal.toLocaleString('en-US')} kcal`}
+                    style={{ marginTop: S.sm }}
+                    onPress={() =>
+                      confirm({
+                        title: `Change your target to ${t.kcal!.toLocaleString('en-US')} kcal?`,
+                        confirm: 'Change target',
+                        onConfirm: () =>
+                          applyKcal(t.kcal!)
+                            .then(loadServer)
+                            .catch((e: Error) => setMsg(e.message)),
+                      })
+                    }
+                  />
+                ) : null}
+              </View>
+            </View>
+          ))}
+          <View style={styles.facts}>
+            {review.rows.map((r) => (
+              <View key={r.key} style={styles.fact}>
+                <View style={{ flex: 1 }}>
+                  <Text style={T.bodyStrong}>{r.label}</Text>
+                  <Text style={T.caption}>{r.note}</Text>
+                </View>
+                <Text style={[T.bodyStrong, { color: TONE[r.tone] }]}>{r.value}</Text>
+              </View>
+            ))}
+          </View>
+        </Card>
+      ) : null}
       <View style={styles.rowBetween}>
         <Text style={T.headline}>Bodyweight</Text>
         <Button label="Weigh in" icon="plus" kind="tonal" onPress={() => setAdding(true)} />
@@ -164,35 +207,6 @@ export default function Progress() {
       ))}
       {entries.length > 3 ? (
         <Button kind="text" label={showAll.weights ? 'Show less' : 'All weigh-ins'} onPress={() => setShowAll({ ...showAll, weights: !showAll.weights })} />
-      ) : null}
-
-      {coach ? (
-        <Card style={{ marginTop: S.lg }}>
-          <Text style={T.title}>{coach.title}</Text>
-          <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>{coach.body}</Text>
-          {coach.intake_kcal !== null ? (
-            <Text style={[T.label, { marginTop: S.sm }]}>
-              Last 14 days: {coach.intake_kcal.toLocaleString('en-US')} kcal · {coach.protein_g} g protein ({coach.logged_days} full days)
-              {coach.expenditure_kcal ? ` · you burn ~${coach.expenditure_kcal.toLocaleString('en-US')}` : ''}
-            </Text>
-          ) : null}
-          {coach.kcal ? (
-            <Button
-              label={`Set ${coach.kcal.toLocaleString('en-US')} kcal`}
-              style={{ marginTop: S.md }}
-              onPress={() =>
-                confirm({
-                  title: `Change your target to ${coach.kcal!.toLocaleString('en-US')} kcal?`,
-                  confirm: 'Change target',
-                  onConfirm: () =>
-                    applyKcal(coach.kcal!)
-                      .then(loadServer)
-                      .catch((e: Error) => setMsg(e.message)),
-                })
-              }
-            />
-          ) : null}
-        </Card>
       ) : null}
 
       <SectionHeader title="Sets this week" />
@@ -361,6 +375,9 @@ function WeighInSheet({ start, onSave, onClose }: { start?: number; onSave: (kg:
 }
 
 const styles = StyleSheet.create({
+  todo: { flexDirection: 'row', marginTop: S.lg },
+  facts: { marginTop: S.lg, borderTopWidth: 1, borderTopColor: C.lineSoft },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingVertical: S.sm, borderBottomWidth: 1, borderBottomColor: C.lineSoft },
   page: { padding: S.lg, paddingBottom: S.xxl },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: S.md },
   wRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderBottomWidth: 1, borderBottomColor: C.lineSoft, gap: S.sm },

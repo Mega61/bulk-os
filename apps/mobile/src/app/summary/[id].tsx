@@ -9,6 +9,7 @@ import { cardioLabel, whenOf } from '@/domain/cardio';
 import { BLOCK, SESSIONS, sessionName } from '@/domain/program';
 import { showKg } from '@/domain/units';
 import type { CardioRow, SetRow, WorkoutRow } from '@/store/db';
+import { useDistUnit } from '@/store/distUnit';
 import { recentSessions } from '@/store/history';
 import { deleteWorkout, minutesBetween, removeSet, setWorkoutTimes, updateSet } from '@/store/sets';
 import { syncAll } from '@/store/sync';
@@ -25,6 +26,7 @@ type Line = { slot: number; exercise: string; sets: SetRow[]; target: number; be
 const hard = (l: SetRow[]) => l.filter((s) => s.kind !== 'warmup');
 
 export default function Summary() {
+  const dist = useDistUnit();
   const db = useSQLiteContext();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [w, setW] = useState<WorkoutRow | null>(null);
@@ -158,7 +160,7 @@ export default function Summary() {
             onPress={() => setCardioEdit(c)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.sm }}>
               <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
-              <Text style={[T.bodyStrong, { flex: 1 }]}>{cardioLabel(c)}</Text>
+              <Text style={[T.bodyStrong, { flex: 1 }]}>{cardioLabel(c, dist)}</Text>
               <Text style={T.label}>{whenOf(c.notes) === 'before' ? 'Before' : whenOf(c.notes) === 'after' ? 'After' : 'Before / after?'}</Text>
             </View>
           </Card>

@@ -35,6 +35,14 @@ test('one change at a time', () => {
 
 test('losing: lowers above the floor, never under it', () => {
   assert.deepEqual([advise(lose, { ...base, trendKg: 55, rate: 0.1, days: days(1600) })].map((r) => [r.action, r.kcal]), [['lower', 1450]]);
-  assert.equal(advise({ ...lose, kcal: 1450 }, { ...base, trendKg: 55, rate: 0.1, days: days(1450) }).action, 'move_more');
+  assert.equal(advise({ ...lose, kcal: 1450 }, { ...base, trendKg: 55, rate: -0.05, days: days(1450) }).action, 'move_more');
   assert.equal(advise(lose, { ...base, trendKg: 55, rate: -0.8, days: days(1600) }).action, 'raise');
+});
+
+test('no calorie change when the numbers cannot be true, or are not clear yet', () => {
+  // 2,278 kcal logged while gaining 0.7 kg a week would mean burning 1,510.
+  const r = advise(gain, { ...base, rate: 0.7, margin: 0.2, days: days(2278) });
+  assert.deepEqual([r.action, r.kcal], ['check_log', null]);
+  assert.equal(advise(lose, { ...base, trendKg: 55, rate: 0.38, margin: 0.7, days: days(1514) }).action, 'wait');
+  assert.equal(advise(gain, { ...base, rate: 0.5, margin: 0.1, days: days(2800) }).action, 'lower');
 });

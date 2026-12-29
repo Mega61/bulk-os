@@ -8,6 +8,7 @@ import { fold, slotFor as guessSlot, slotName, slotsFor, slotStamp, totals, type
 import { loadTargets, type Targets } from '@/store/api';
 import { analyzePhoto, deleteMeal, localStamp, mealsOn, saveMeal, today, trainingToday, type Meal } from '@/store/food';
 import { loadRecipes, openBatch, pantry, refreshPantry, saveIngredient, servingItem, type Recipe } from '@/store/recipes';
+import { answerShare, others, shareMeal, syncShares, useShares, type Share } from '@/store/shares';
 import { syncAll } from '@/store/sync';
 import { declineUsual, saveUsual, usualIdea } from '@/store/usuals';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
@@ -24,7 +25,7 @@ const sentence = (e: unknown) => (e as Error).message.replace(/\.?$/, '.');
 type Flow =
   | { kind: 'busy'; label: string }
   | { kind: 'note'; draft: MealDraft; undated: boolean }
-  | { kind: 'meal'; draft: MealDraft; error?: string; undated?: boolean; rev?: number }
+  | { kind: 'meal'; draft: MealDraft; error?: string; undated?: boolean; rev?: number; share?: Share }
   | { kind: 'label'; guess: Partial<FoodDef>; error?: string }
   | { kind: 'recipes' }
   | { kind: 'recipe'; recipe: Recipe | null }
@@ -44,6 +45,7 @@ export default function Food() {
   const [idea, setIdea] = useState<{ items: Item[]; times: number } | null>(null);
   const [day, setDay] = useState(today());
   const isToday = day === today();
+  const waiting = useShares();
   const daySlots = slotsFor(training);
   const handledLog = useRef<string | undefined>(undefined);
   // Closing the "reading…" sheet cancels: a late answer must not pop a sheet open again.
@@ -81,6 +83,7 @@ export default function Food() {
       // Shared pantry and recipes, for the food search and photo matching.
       refreshPantry(db).catch(() => {});
       loadRecipes(db).catch(() => {});
+      syncShares(db).catch(() => {});
       // Back from Add food: show the day it went to, so a meal logged for yesterday doesn't seem to vanish.
       if (loggedDay && loggedAt && handledLog.current !== loggedAt) {
         handledLog.current = loggedAt;
@@ -115,8 +118,10 @@ export default function Food() {
   };
 
   const save = async (m: MealDraft) => {
+    const share = flow?.kind === 'meal' ? flow.share : undefined;
     setFlow(null);
-    await saveMeal(db, m);
+    if (share) await answerShare(db, share.id, m);
+    else await saveMeal(db, m);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     // Show the day it went to, so a meal logged for yesterday doesn't seem to vanish.
     setDay(m.eaten_at.slice(0, 10));
@@ -221,6 +226,33 @@ export default function Food() {
         </View>
         <Button label="Recipes" kind="outline" icon="chef-hat" style={{ marginTop: S.sm }} onPress={() => setFlow({ kind: 'recipes' })} />
 
+        {waiting.map((s) => (
+          <View key={s.id} style={styles.idea}>
+            <View style={{ flex: 1, paddingVertical: S.sm }}>
+              <Text style={T.bodyStrong} numberOfLines={1}>
+                {s.from}: you ate this too?
+              </Text>
+              <Text style={T.caption} numberOfLines={2}>
+                {slotName(s.slot)} {s.eaten_at.slice(0, 10) === today() ? '' : `${s.eaten_at.slice(5, 10)} `}
+                {s.eaten_at.slice(11, 16)} · {s.items.map((i) => i.name).join(', ')}
+              </Text>
+            </View>
+            <Button
+              label="Check"
+              onPress={() => setFlow({ kind: 'meal', share: s, draft: { eaten_at: s.eaten_at, slot: s.slot, note: null, source: 'shared', photo_uri: null, items: s.items } })}
+            />
+            <Pressable
+              style={styles.close}
+              accessibilityLabel="I didn't eat this"
+              onPress={async () => {
+                await answerShare(db, s.id, null);
+                sync();
+              }}>
+              <Icon name="close" color={C.muted} size={20} />
+            </Pressable>
+          </View>
+        ))}
+
         {idea ? (
           <View style={styles.idea}>
             <View style={{ flex: 1 }}>
@@ -295,6 +327,15 @@ export default function Food() {
               ? async (items) => {
                   await saveUsual(db, items);
                   setIdea(await usualIdea(db));
+                  sync();
+                }
+              : undefined
+          }
+          shareWith={others()}
+          onShare={
+            flow.draft.id && flow.draft.source !== 'shared'
+              ? async (m, to) => {
+                  await shareMeal(db, { ...m, id: flow.draft.id! }, to);
                   sync();
                 }
               : undefined

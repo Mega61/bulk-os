@@ -62,7 +62,8 @@ The research behind these choices is summarized in [decisions/](decisions/).
 - **Food side:**
   - `product`: packaged foods from label scans, with nutrients per 100 g and an optional barcode.
   - Foods without a label ship inside the app (`domain/food.ts` and the generated `domain/foodTable.ts`), so search works offline in English and Spanish. Values come from USDA SR Legacy; Colombian dishes USDA doesn't have are typical values entered by hand. Add foods in `apps/mobile/scripts/foods.txt` and run `build-foods.py`.
-  - `usual`: meals eaten often, with their grams, added in one tap. Per person.
+  - `usual`: meals eaten often, with their grams, added in one tap. Each person sees the others' too; saving one keeps your own portions.
+  - `meal_share`: "they ate this too". It waits on the other phone and becomes a meal only when they confirm it.
   - `meal` → `meal_item`: grams, a product or reference id, the computed nutrients, and how confident the estimate is. The photo is attached to the meal.
 - **Weight:** `body_weight`: one row per reading, with its source (openScale, Zepp import or manual) and a flag for excluded readings.
 - **Training:**
@@ -70,6 +71,8 @@ The research behind these choices is summarized in [decisions/](decisions/).
   - Program structure: `block` (a mesocycle) → `session_template` → `slot`. Each slot has sets, a rep range and the target RIR for each week.
   - Logged workouts: `workout` → `workout_set` (load, reps, RIR, set type).
 - **Daily signals:** `daily_signal`: steps, sleep and resting heart rate from Health Connect.
+- **Is it working?** `GET /v1/progress` (`apps/api/src/progress.ts`): a verdict against the goal, at most three things to do, and the numbers behind them. Fixed rules. It says "probably" when the scale is too noisy, never changes calories when the food log can't be true, and leaves out lifts whose weight jumped.
+- **Cardio** is stored in km and km/h; each phone chooses km or miles for typing and showing.
 - **Targets and reviews:** `target`: the calorie and macro targets for each date range. `review`: the weekly coach output.
 
 ## Engines (packages/shared)

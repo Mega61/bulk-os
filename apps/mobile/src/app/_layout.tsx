@@ -4,8 +4,10 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { DB_NAME, migrate } from '@/store/db';
+import { initDistUnit } from '@/store/distUnit';
 import { applyFixes } from '@/store/fixes';
 import { currentPerson, initProfile, refreshProfile, useProfile } from '@/store/profile';
+import { loadShares } from '@/store/shares';
 import { Surfaces } from '@/surfaces/Surfaces';
 import { C, F } from '@/ui/theme';
 import { WhoAreYou } from '@/ui/WhoAreYou';
@@ -18,6 +20,8 @@ const theme = {
 async function init(db: SQLiteDatabase) {
   await migrate(db);
   await initProfile(db);
+  await initDistUnit(db);
+  await loadShares(db);
   // A correction that fails must never keep the app from opening.
   await applyFixes(db, currentPerson()?.id ?? '').catch((e) => console.warn('fixes failed', e));
 }

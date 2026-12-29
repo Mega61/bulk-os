@@ -112,7 +112,7 @@ const Meal = z.object({
   source: z.string(),
   created_at: z.string(),
 });
-const MealItem = z.object({
+export const MealItem = z.object({
   meal_id: z.string(),
   name: z.string(),
   grams: z.number(),

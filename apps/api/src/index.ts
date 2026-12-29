@@ -14,6 +14,8 @@ import { healthRoutes } from './health.js';
 import { auth, getPerson, macros, me, personRoutes, tokenMap, trendStatus, type AppEnv } from './people.js';
 import { tandoorRoutes, warmFoods } from './tandoor.js';
 import { renumber } from './sets.js';
+import { progressRoutes } from './progress.js';
+import { shareRoutes } from './share.js';
 import { statusRoutes } from './status.js';
 import { local } from './time.js';
 import { weeklyRate } from './trend.js';
@@ -177,6 +179,8 @@ tandoorRoutes(app);
 healthRoutes(app);
 weightRoutes(app);
 coachRoutes(app);
+progressRoutes(app);
+shareRoutes(app);
 statusRoutes(app);
 
 // ---------- machine photos (phone → server) ----------

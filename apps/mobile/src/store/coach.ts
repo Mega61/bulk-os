@@ -1,32 +1,29 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { blockOver, todayIso } from '@/domain/plan';
-import { nextBlock } from '@/domain/program';
+import { nextBlock, WEEKDAY_SESSION } from '@/domain/program';
 
 import { request } from './api';
 import { getMeta, setMeta } from './meta';
 import { currentProgram, refreshProfile } from './profile';
 
-export type Coach = {
-  action: 'wait' | 'eat_plan' | 'keep' | 'raise' | 'lower' | 'move_more';
-  title: string;
-  body: string;
-  kcal: number | null;
-  weekly_rate_kg: number | null;
-  intake_kcal: number | null;
-  protein_g: number | null;
-  logged_days: number;
-  expenditure_kcal: number | null;
+type Tone = 'good' | 'warn' | 'info';
+export type Review = {
+  verdict: { tone: Tone; title: string; body: string };
+  todos: { title: string; body: string; kcal: number | null }[];
+  rows: { key: string; label: string; value: string; note: string; tone: Tone }[];
 };
 
-export async function loadCoach(db: SQLiteDatabase): Promise<Coach | null> {
+/** Is it working? The server compares weight, food, lifts, sleep and steps with the person's goal. */
+export async function loadReview(db: SQLiteDatabase): Promise<Review | null> {
   try {
-    const c = await request<Coach>('/v1/coach');
-    await setMeta(db, 'coach', JSON.stringify(c));
-    return c;
+    const r = await request<Review>(`/v1/progress?planned=${WEEKDAY_SESSION.filter(Boolean).length}`);
+    await setMeta(db, 'review', JSON.stringify(r));
+    return r;
   } catch {
-    const raw = await getMeta(db, 'coach');
-    return raw ? { ...(JSON.parse(raw) as Coach), kcal: null } : null; // offline: nothing to apply
+    const raw = await getMeta(db, 'review');
+    const r = raw ? (JSON.parse(raw) as Review) : null;
+    return r && { ...r, todos: r.todos.map((t) => ({ ...t, kcal: null })) }; // offline: nothing to apply
   }
 }
 
