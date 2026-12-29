@@ -88,7 +88,7 @@ async function runOnce(db: SQLiteDatabase) {
 async function pushWorkouts(db: SQLiteDatabase) {
   const workouts = await db.getAllAsync('SELECT id, session_key, block_week, started_at, finished_at, notes FROM workout');
   const sets = await db.getAllAsync(
-    'SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine FROM workout_set',
+    'SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine, kind, gear FROM workout_set',
   );
   const cardio = await db.getAllAsync(
     `SELECT id, ${CLIENT_ID} AS client_id, workout_id, kind, minutes, speed, incline, level, distance_km, steps, notes, created_at FROM cardio`,
@@ -105,7 +105,7 @@ async function pushWorkouts(db: SQLiteDatabase) {
   return r.failed;
 }
 
-type PulledSet = { workout_id: string; slot_index: number; exercise: string; set_index: number; weight_kg: number; reps: number; rir: number | null; created_at: string; unit: string; weight_in: number | null; machine?: string };
+type PulledSet = { workout_id: string; slot_index: number; exercise: string; set_index: number; weight_kg: number; reps: number; rir: number | null; created_at: string; unit: string; weight_in: number | null; machine?: string; kind?: string; gear?: string };
 type PulledCardio = { client_id: string; workout_id: string | null; kind: string; minutes: number; speed: number | null; incline: number | null; level: number | null; distance_km: number | null; steps?: number | null; notes: string | null; created_at: string };
 
 /**
@@ -132,9 +132,9 @@ async function pullWorkouts(db: SQLiteDatabase) {
         );
         for (const x of r.sets.filter((x) => x.workout_id === w.id)) {
           await db.runAsync(
-            `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            x.workout_id, x.slot_index, x.exercise, x.set_index, x.weight_kg, x.reps, x.rir, x.created_at, x.unit, x.weight_in, x.machine ?? '',
+            `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine, kind, gear)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            x.workout_id, x.slot_index, x.exercise, x.set_index, x.weight_kg, x.reps, x.rir, x.created_at, x.unit, x.weight_in, x.machine ?? '', x.kind ?? 'work', x.gear ?? '',
           );
         }
       }

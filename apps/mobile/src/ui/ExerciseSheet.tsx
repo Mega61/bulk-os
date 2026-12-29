@@ -1,11 +1,15 @@
+import { useSQLiteContext } from 'expo-sqlite';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { DEMOS } from '@/domain/demos';
+import { COUNT, COUNT_MODES, countMode, type CountMode } from '@/domain/loads';
 
 import type { Unit } from '@/domain/units';
+import { loadCountMode, saveCountMode } from '@/store/gear';
 
 import { Demo, ExerciseThumb } from './Demo';
-import { Button, UnitSwitch } from './kit';
+import { Button, Chip, UnitSwitch } from './kit';
 import { MachineSection } from './MachineSection';
 import { Sheet } from './Sheet';
 import { C, R, S, T } from './theme';
@@ -20,6 +24,7 @@ export function ExerciseSheet({
   machine,
   onMachine,
   onUnit,
+  onCount,
   onSwap,
   onClose,
 }: {
@@ -31,6 +36,7 @@ export function ExerciseSheet({
   machine: string;
   onMachine: (m: string) => void;
   onUnit: (u: Unit) => void;
+  onCount?: () => void; // the way of counting changed
   onSwap: (n: string) => void;
   onClose: () => void;
 }) {
@@ -59,6 +65,8 @@ export function ExerciseSheet({
             <UnitSwitch value={unit} onChange={onUnit} />
           </View>
 
+          <CountSection key={`${name}|${machine}`} exercise={name} machine={machine} onChange={onCount} />
+
           <MachineSection key={name} exercise={name} value={machine} unit={unit} onChange={onMachine} />
 
           <Text style={[T.bodyStrong, { marginTop: S.lg }]}>Swap exercise</Text>
@@ -84,7 +92,37 @@ export function ExerciseSheet({
   );
 }
 
+/** Which number to type for the weight. Counting it the same way every time is what matters. */
+function CountSection({ exercise, machine, onChange }: { exercise: string; machine: string; onChange?: () => void }) {
+  const db = useSQLiteContext();
+  const [mode, setMode] = useState<CountMode>(countMode(exercise));
+  useEffect(() => {
+    loadCountMode(db, exercise, machine).then(setMode);
+  }, [db, exercise, machine]);
+  return (
+    <View style={{ marginTop: S.lg }}>
+      <Text style={T.bodyStrong}>What to count</Text>
+      <Text style={[T.body, { color: C.muted, marginTop: 2 }]}>{COUNT[mode].help}</Text>
+      <View style={styles.count}>
+        {COUNT_MODES.map((m) => (
+          <Chip
+            key={m}
+            label={COUNT[m].label}
+            selected={m === mode}
+            onPress={async () => {
+              setMode(m);
+              await saveCountMode(db, exercise, machine, m);
+              onChange?.();
+            }}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  count: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.sm },
   demo: { width: '100%', aspectRatio: 4 / 3, marginTop: S.md },
   cue: { flexDirection: 'row', gap: S.sm, alignItems: 'flex-start' },
   cueNum: { width: 18, color: C.faint },

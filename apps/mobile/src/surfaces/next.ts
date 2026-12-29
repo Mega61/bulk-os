@@ -1,26 +1,24 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { blockWeek, estimateMinutes, plannedSet, targetFor, weekRule, weekStatus, type Planned } from '@/domain/plan';
+import { blockWeek, estimateMinutes, planNext, targetFor, weekRule, weekStatus, type Planned } from '@/domain/plan';
 import { SESSIONS, sessionName, type SessionKey } from '@/domain/program';
 import { getMeta } from '@/store/api';
-import { showKg, type Unit } from '@/domain/units';
 import type { SetRow, WorkoutRow } from '@/store/db';
 import { dayTotals, today } from '@/store/food';
-import { lastPerformance, thisWeek } from '@/store/history';
-import { currentMachine } from '@/store/machines';
+import { warmupSkipped } from '@/store/gear';
+import { exerciseContext, thisWeek } from '@/store/history';
 import { loadPlan } from '@/store/sessionPlan';
+import { loadUnits } from '@/store/units';
 
 export type NextSet = {
   workoutId: string;
   sessionKey: SessionKey;
   slotIndex: number;
   exercise: string;
-  setNumber: number; // 1-based
-  setsTarget: number;
   planned: Planned;
+  gear: string;
   totalDone: number;
   totalTarget: number;
-  unit: Unit;
 };
 
 /** The open (unfinished) workout, if any. */
@@ -42,21 +40,19 @@ export async function nextSet(db: SQLiteDatabase, w: WorkoutRow): Promise<NextSe
     const slot = session.slots[i];
     const logged = rows.filter((r) => r.slot_index === i);
     const t = targetFor(slot, week);
-    if (logged.length >= t.sets) continue;
+    if (logged.filter((r) => r.kind !== 'warmup').length >= t.sets) continue;
     const exercise = logged[0]?.exercise ?? (await getMeta(db, `swap:${w.id}:${i}`)) ?? plan.names[i] ?? slot.exercise;
-    const machine = await currentMachine(db, exercise);
-    const last = await lastPerformance(db, exercise, w.id, machine);
+    const ctx = await exerciseContext(db, exercise, w.id);
+    const unit = (await loadUnits(db))[exercise] ?? 'kg';
     return {
       workoutId: w.id,
       sessionKey: key,
       slotIndex: i,
       exercise,
-      setNumber: logged.length + 1,
-      setsTarget: t.sets,
-      planned: plannedSet(slot, week, (logged.at(-1)?.machine ?? '') === machine ? logged : [], last?.sets),
-      totalDone: rows.length,
+      planned: planNext({ slot, week, unit, mode: ctx.mode, sessions: ctx.sessions, logged, machine: ctx.machine, skipWarmup: await warmupSkipped(db, w.id, i) }),
+      gear: ctx.gear,
+      totalDone: rows.filter((r) => r.kind !== 'warmup').length,
       totalTarget,
-      unit: ((await getMeta(db, `unit:${exercise}`)) as Unit) ?? 'kg',
     };
   }
   return null;
@@ -76,9 +72,16 @@ export type Snapshot = {
   actionUrl: string;
 };
 
-export function plannedLabel(p: Planned, unit: Unit = 'kg') {
-  return `${p.weight !== null ? `${showKg(p.weight, unit)} ${unit} × ` : ''}${p.reps} · RIR ${p.rir}`;
+const LEAD = { find: '', same: '', up: 'Go up · ', down: 'Back off · ', deload: 'Deload · ' } as const;
+
+/** "Go up · 70 lb × 8 · RIR 1" or "Warm-up · 35 lb × 8" */
+export function plannedLabel(p: Planned) {
+  const load = `${p.weight !== null ? `${p.weight} ${p.unit} × ` : ''}${p.reps}`;
+  return p.kind === 'warmup' ? `Warm-up · ${load}` : `${p.number === 1 ? LEAD[p.move] : ''}${load} · RIR ${p.rir}`;
 }
+
+/** "Set 1 of 2" or "Warm-up 1 of 2" */
+export const setLabel = (p: Planned) => `${p.kind === 'warmup' ? 'Warm-up' : 'Set'} ${p.number} of ${p.of}`;
 
 /** What the widget and the workout notification should show right now. */
 export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Snapshot> {
@@ -97,8 +100,8 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
       active: true,
       kicker: `${name.toUpperCase()} · ${n.totalDone}/${n.totalTarget} SETS`,
       title: n.exercise,
-      line1: plannedLabel(n.planned, n.unit),
-      line2: `Set ${n.setNumber} of ${n.setsTarget}${resting ? ` · rest till ${new Date(restUntil).toTimeString().slice(0, 5)}` : ''}`,
+      line1: plannedLabel(n.planned),
+      line2: `${setLabel(n.planned)}${resting ? ` · rest till ${new Date(restUntil).toTimeString().slice(0, 5)}` : ''}`,
       progress: n.totalTarget ? n.totalDone / n.totalTarget : 0,
       url,
       // A new stamp each refresh so a second tap logs the next set, not the same one again.
@@ -122,7 +125,7 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
   // Already trained today (whichever session): show what you did, and point at food instead of "Start".
   const done = ws.trainedToday
     ? await db.getFirstAsync<{ session_key: string; started_at: string; finished_at: string; sets: number }>(
-        `SELECT w.session_key, w.started_at, w.finished_at, (SELECT COUNT(*) FROM workout_set x WHERE x.workout_id = w.id) AS sets
+        `SELECT w.session_key, w.started_at, w.finished_at, (SELECT COUNT(*) FROM workout_set x WHERE x.workout_id = w.id AND x.kind != 'warmup') AS sets
          FROM workout w WHERE w.finished_at IS NOT NULL AND substr(w.started_at, 1, 10) = ?
          ORDER BY w.finished_at DESC`,
         today(),

@@ -52,6 +52,8 @@ export async function renameMachine(db: SQLiteDatabase, exercise: string, from: 
     await db.runAsync('UPDATE workout_set SET machine = ? WHERE exercise = ? AND machine = ?', target, exercise, from);
     await db.runAsync('UPDATE exercise_photo SET machine = ?, synced = 0 WHERE exercise = ? AND machine = ?', target, exercise, from);
     await setMeta(db, `machines:${exercise}`, JSON.stringify([...new Set(list.map((m) => (m === from ? target : m)))]));
+    const count = await getMeta(db, `count:${exercise}:${from}`);
+    if (count && !(await getMeta(db, `count:${exercise}:${target}`))) await setMeta(db, `count:${exercise}:${target}`, count);
     if ((await currentMachine(db, exercise)) === from) await setMeta(db, `machine:${exercise}`, target);
   });
   notifyPhotos();

@@ -3,12 +3,13 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { e1rm, targetFor, workingSets } from '@/domain/plan';
+import { gearName } from '@/domain/gear';
+import { e1rm, hardSets, targetFor } from '@/domain/plan';
 import { cardioLabel, whenOf } from '@/domain/cardio';
 import { BLOCK, SESSIONS, sessionName } from '@/domain/program';
 import { showKg } from '@/domain/units';
 import type { CardioRow, SetRow, WorkoutRow } from '@/store/db';
-import { lastPerformance } from '@/store/history';
+import { recentSessions } from '@/store/history';
 import { deleteWorkout, removeSet, updateSet } from '@/store/sets';
 import { syncAll } from '@/store/sync';
 import { CardioSheet } from '@/ui/CardioSheet';
@@ -19,6 +20,8 @@ import { SetEditSheet } from '@/ui/SetEditSheet';
 import { C, R, S, T } from '@/ui/theme';
 
 type Line = { slot: number; exercise: string; sets: SetRow[]; target: number; best: number; prev: number | null };
+
+const hard = (l: SetRow[]) => l.filter((s) => s.kind !== 'warmup');
 
 function minutesBetween(a: string, b: string) {
   return Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 60000));
@@ -51,12 +54,13 @@ export default function Summary() {
         const slot = session?.slots[i];
         const exercise = sets[0]?.exercise ?? slot?.exercise;
         if (!exercise) continue;
-        const best = Math.max(0, ...sets.map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0)));
-        // Against the time before this one, on the same machine.
-        const last = await lastPerformance(db, exercise, id, sets[0]?.machine ?? '', wk.started_at);
-        const prevSets = last ? workingSets(last.sets) : [];
+        const best = Math.max(0, ...hardSets(sets).map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0)));
+        // Against the time before this one, on the same machine and with the same gear.
+        const work = sets.find((s) => s.kind !== 'warmup');
+        const [last] = await recentSessions(db, exercise, { exclude: id, machine: work?.machine ?? '', gear: work?.gear ?? '', before: wk.started_at, limit: 1 });
+        const prevSets = last ? hardSets(last.sets) : [];
         const prev = prevSets.length ? Math.max(...prevSets.map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0))) : null;
-        out.push({ slot: i, exercise, sets, target: slot && wk.block_week <= BLOCK.weeks ? targetFor(slot, wk.block_week).sets : sets.length, best, prev });
+        out.push({ slot: i, exercise, sets, target: slot && wk.block_week <= BLOCK.weeks ? targetFor(slot, wk.block_week).sets : hard(sets).length, best, prev });
       }
       setLines(out);
       setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', id));
@@ -65,9 +69,9 @@ export default function Summary() {
 
   if (!w) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
-  const done = lines.reduce((n, l) => n + l.sets.length, 0);
+  const done = lines.reduce((n, l) => n + hard(l.sets).length, 0);
   const planned = lines.reduce((n, l) => n + l.target, 0);
-  const volume = lines.reduce((v, l) => v + l.sets.reduce((a, s) => a + s.weight_kg * s.reps, 0), 0);
+  const volume = lines.reduce((v, l) => v + hard(l.sets).reduce((a, s) => a + s.weight_kg * s.reps, 0), 0);
   const minutes = w.finished_at ? minutesBetween(w.started_at, w.finished_at) : null;
   const ups = lines.filter((l) => l.sets.length && l.prev !== null && l.best > l.prev * 1.005).length;
 
@@ -75,7 +79,7 @@ export default function Summary() {
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: `${sessionName(w.session_key)} · week ${w.block_week}` }} />
       <ScrollView contentContainerStyle={styles.page}>
-        <Text style={T.display}>{done === planned ? 'Session done' : `${done} of ${planned} sets`}</Text>
+        <Text style={T.display}>{done >= planned ? 'Session done' : `${done} of ${planned} sets`}</Text>
         <Text style={[T.body, { color: C.muted, marginTop: 4 }]}>
           {fmtDayLong(w.started_at)}
           {minutes ? ` · ${minutes} min` : ''} · {Math.round(volume).toLocaleString('en-US')} kg moved
@@ -98,15 +102,15 @@ export default function Summary() {
                   <Text style={[T.bodyStrong, { flex: 1 }]} numberOfLines={1}>
                     {l.exercise}
                   </Text>
-                  <Tally done={l.sets.length} total={l.target} size="sm" />
+                  <Tally done={hard(l.sets).length} total={l.target} size="sm" />
                 </View>
                 {l.sets.length ? (
                   <View style={[styles.rowBetween, { marginTop: 6 }]}>
                     <View style={styles.setWrap}>
                       {l.sets.map((s) => (
                         <Pressable key={s.id} onPress={() => setEditing(s)} style={styles.setChip} accessibilityHint="Tap to edit">
-                          <Text style={[T.label, { color: C.text }]}>
-                            {`${s.unit === 'lb' && s.weight_in != null ? `${s.weight_in}lb` : showKg(s.weight_kg, 'kg')}×${s.reps}${s.rir !== null ? `@${s.rir}` : ''}`}
+                          <Text style={[T.label, { color: s.kind === 'warmup' ? C.muted : C.text }]}>
+                            {`${s.kind === 'warmup' ? 'warm-up ' : ''}${s.unit === 'lb' && s.weight_in != null ? `${s.weight_in}lb` : showKg(s.weight_kg, 'kg')}×${s.reps}${s.rir !== null && s.kind !== 'warmup' ? `@${s.rir}` : ''}${s.gear ? ` ${gearName(s.gear)}` : ''}`}
                           </Text>
                         </Pressable>
                       ))}

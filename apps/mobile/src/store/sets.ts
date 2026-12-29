@@ -7,13 +7,15 @@ import { markDeleted } from './meta';
 
 export async function updateSet(db: SQLiteDatabase, id: number, e: SetEdit) {
   await db.runAsync(
-    'UPDATE workout_set SET weight_kg = ?, reps = ?, rir = ?, unit = ?, weight_in = ?, machine = COALESCE(?, machine) WHERE id = ?',
+    'UPDATE workout_set SET weight_kg = ?, reps = ?, rir = ?, unit = ?, weight_in = ?, machine = COALESCE(?, machine), kind = COALESCE(?, kind), gear = COALESCE(?, gear) WHERE id = ?',
     e.weight_kg,
     e.reps,
     e.rir,
     e.unit,
     e.weight_in,
     e.machine ?? null,
+    e.kind ?? null,
+    e.gear ?? null,
     id,
   );
 }

@@ -34,7 +34,7 @@ export default function Train() {
   useFocusEffect(
     useCallback(() => {
       db.getAllAsync<WorkoutRow & { sets: number }>(
-        `SELECT w.*, (SELECT COUNT(*) FROM workout_set s WHERE s.workout_id = w.id) AS sets
+        `SELECT w.*, (SELECT COUNT(*) FROM workout_set s WHERE s.workout_id = w.id AND s.kind != 'warmup') AS sets
          FROM workout w WHERE finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 30`,
       ).then(setHistory);
       loadCardio();

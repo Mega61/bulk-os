@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { CARDIO, planLabel, type CardioPlan, type CardioWhen } from '@/domain/cardio';
-import { blockWeek, estimateMinutes, plannedSet, setsPerMuscle, targetFor, workingSets } from '@/domain/plan';
+import { blockWeek, estimateMinutes, planNext, setsPerMuscle, targetFor } from '@/domain/plan';
 import { PRIMARY, SESSIONS, type SessionKey } from '@/domain/program';
-import { showKg, type Unit } from '@/domain/units';
+import { loadIn } from '@/domain/loads';
+import type { Unit } from '@/domain/units';
 import { plannedCardio } from '@/store/cardioPlan';
-import { lastPerformance } from '@/store/history';
-import { currentMachine, setCurrentMachine } from '@/store/machines';
+import { exerciseContext, type ExerciseContext } from '@/store/history';
+import { setCurrentMachine } from '@/store/machines';
 import { defaultPlan, loadPlan, savePlan, type SessionPlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
 import { ExerciseThumb } from '@/ui/Demo';
@@ -17,7 +18,7 @@ import { ExerciseSheet } from '@/ui/ExerciseSheet';
 import { Button, Chip, Icon } from '@/ui/kit';
 import { C, F, R, S, T } from '@/ui/theme';
 
-type Last = Awaited<ReturnType<typeof lastPerformance>>;
+
 
 export default function PreviewScreen() {
   const { key } = useLocalSearchParams<{ key: SessionKey }>();
@@ -33,9 +34,8 @@ function Preview() {
   const [plan, setPlan] = useState<SessionPlan>(() => defaultPlan(key));
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<number | null>(null);
-  const [last, setLast] = useState<Record<number, Last>>({});
+  const [ctx, setCtx] = useState<Record<number, ExerciseContext>>({});
   const [units, setUnits] = useState<Record<string, Unit>>({});
-  const [machines, setMachines] = useState<Record<number, string>>({});
   const [cardio, setCardio] = useState<Partial<Record<CardioWhen, CardioPlan>>>({});
 
   useEffect(() => {
@@ -54,15 +54,11 @@ function Preview() {
 
   useEffect(() => {
     (async () => {
-      const l: Record<number, Last> = {};
-      const m: Record<number, string> = {};
+      const all: Record<number, ExerciseContext> = {};
       for (let i = 0; i < session.slots.length; i++) {
-        const n = names.split('|')[i];
-        m[i] = await currentMachine(db, n);
-        l[i] = await lastPerformance(db, n, undefined, m[i]);
+        all[i] = await exerciseContext(db, names.split('|')[i]);
       }
-      setLast(l);
-      setMachines(m);
+      setCtx(all);
     })();
   }, [db, names, session.slots.length]);
 
@@ -90,8 +86,11 @@ function Preview() {
   };
   const pickMachine = async (i: number, m: string) => {
     await setCurrentMachine(db, nameOf(i), m);
-    setMachines({ ...machines, [i]: m });
-    setLast({ ...last, [i]: await lastPerformance(db, nameOf(i), undefined, m) });
+    await refresh(i);
+  };
+  const refresh = async (i: number) => {
+    const next = await exerciseContext(db, nameOf(i));
+    setCtx((c) => ({ ...c, [i]: next }));
   };
   const totalSets = session.slots.reduce((n, s) => n + targetFor(s, week).sets, 0);
   const muscles = setsPerMuscle(
@@ -119,10 +118,10 @@ function Preview() {
           {plan.order.map((i, pos) => {
             const slot = session.slots[i];
             const t = targetFor(slot, week);
-            const l = last[i];
+            const x = ctx[i];
             const u = unitOf(nameOf(i));
-            const planned = plannedSet(slot, week, [], l?.sets);
-            const lw = l ? workingSets(l.sets) : [];
+            const planned = x ? planNext({ slot, week, unit: u, mode: x.mode, sessions: x.sessions, logged: [], skipWarmup: true }) : null;
+            const lw = x?.sessions[0] ?? [];
             const best = lw.length ? lw.reduce((b, s) => (s.weight_kg * s.reps > b.weight_kg * b.reps ? s : b), lw[0]) : null;
             return (
               <View key={i} style={styles.row}>
@@ -134,12 +133,15 @@ function Preview() {
                     {nameOf(i)}
                   </Text>
                   <Text style={T.caption} numberOfLines={1}>
-                    {machines[i] ? `${machines[i]} · ` : ''}
+                    {x?.machine ? `${x.machine} · ` : ''}
                     {t.sets}×{t.reps}
-                    {best ? ` · last ${showKg(best.weight_kg, u)}×${best.reps}` : ''}
+                    {best ? ` · last ${loadIn(best, u)}×${best.reps}` : ''}
                   </Text>
                 </Pressable>
-                <Text style={styles.load}>{planned.weight !== null ? `${showKg(planned.weight, u)} ${u}` : '–'}</Text>
+                {planned && (planned.move === 'up' || planned.move === 'down') ? (
+                  <Icon name={planned.move === 'up' ? 'arrow-up-bold' : 'arrow-down-bold'} size={18} color={planned.move === 'up' ? C.done : C.warn} />
+                ) : null}
+                <Text style={styles.load}>{planned && planned.weight !== null ? `${planned.weight} ${u}` : '–'}</Text>
                 {editing ? (
                   <View>
                     <Pressable onPress={() => move(pos, -1)} style={styles.iconBtnSm} accessibilityLabel="Move up">
@@ -171,9 +173,10 @@ function Preview() {
           name={nameOf(menu)}
           unit={unitOf(nameOf(menu))}
           alternatives={[session.slots[menu].exercise, ...(session.slots[menu].alts ?? [])].filter((a) => a !== nameOf(menu))}
-          machine={machines[menu] ?? ''}
+          machine={ctx[menu]?.machine ?? ''}
           onMachine={(m) => pickMachine(menu, m)}
           onUnit={(u) => setUnit(nameOf(menu), u)}
+          onCount={() => refresh(menu)}
           onSwap={(n) => swap(menu, n)}
           onClose={() => setMenu(null)}
         />

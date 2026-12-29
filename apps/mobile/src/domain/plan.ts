@@ -1,5 +1,9 @@
 import type { SessionCardio } from './cardio';
+import { jumpFor, loadIn, type CountMode } from './loads';
 import { BLOCK, SESSIONS, WEEKDAY_SESSION, WEEKS, type SessionKey, type Slot } from './program';
+import type { Unit } from './units';
+
+export type SetKind = 'work' | 'warmup';
 
 const DAY = 86_400_000;
 
@@ -94,22 +98,9 @@ export function targetFor(slot: Slot, week: number): Target {
 }
 
 /** Rest suggestion in seconds. */
-export function restFor(slot: Slot) {
+export function restFor(slot: Slot, warmup = false) {
+  if (warmup) return 60;
   return slot.kind === 'compound' ? 150 : 90;
-}
-
-/**
- * Double progression: if every set of the last session reached the top of the
- * range, suggest a small load increase. Otherwise keep the load and chase reps.
- */
-export function suggestion(slot: Slot, last?: { weight_kg: number; reps: number }[]) {
-  if (!last || last.length === 0) return 'No history yet: pick a load you can do for the target reps.';
-  const top = slot.reps[1];
-  const working = workingSets(last);
-  const allTop = working.every((s) => s.reps >= top);
-  const w = Math.max(...working.map((s) => s.weight_kg));
-  if (allTop && w > 0) return `Last time all sets hit ${top}: try ~${roundHalf(w * 1.025)} kg`;
-  return w > 0 ? `Stay at ${w} kg and add reps` : 'Add reps';
 }
 
 /** Liftoff history often has an unmarked lighter ramp-up set first; keep sets within 90% of the top load. */
@@ -118,15 +109,18 @@ export function workingSets<T extends { weight_kg: number }>(sets: T[]) {
   return max > 0 ? sets.filter((s) => s.weight_kg >= max * 0.9) : sets;
 }
 
-function roundHalf(kg: number) {
-  return Math.round(kg * 2) / 2;
-}
-
 export { SESSIONS };
 
-// ---------- planned next set (shared by the card, the notification and the widget) ----------
+// ---------- what to do next (shared by the card, the preview, the notification and the widget) ----------
 
-export type Planned = { weight: number | null; reps: number; rir: number };
+/** A set as history knows it. Sets from other apps have no kind. */
+export type PastSet = { weight_kg: number; reps: number; rir?: number | null; unit?: Unit; weight_in?: number | null; kind?: SetKind; machine?: string; gear?: string };
+
+/** Sets that count: not warm-ups, and (for history that never marked them) not the lighter ramp-up ones. */
+export function hardSets<T extends PastSet>(sets: T[]) {
+  const hard = sets.filter((s) => s.kind !== 'warmup');
+  return hard.length ? workingSets(hard) : [];
+}
 
 /** First number of a RIR label like "2–3" → 2; the last isolation set goes to failure when the week says so. */
 export function targetRirNum(t: Target, isLastSet: boolean) {
@@ -139,32 +133,115 @@ export function e1rm(weight: number, reps: number, rir = 0) {
   return weight * (1 + (reps + rir) / 30);
 }
 
-/** Round to plates/dumbbells you can actually load: 1 kg below 30 kg, 2.5 kg above. */
-export function roundLoad(kg: number) {
-  return kg < 30 ? Math.round(kg) : Math.round(kg / 2.5) * 2.5;
-}
+export type Move = 'find' | 'up' | 'same' | 'down' | 'deload';
+export type Verdict = { move: Move; weight: number | null; reps: number[] }; // weight in the exercise's unit; reps to aim for, per hard set
+
+const mean = (l: { reps: number }[]) => l.reduce((n, s) => n + s.reps, 0) / l.length;
 
 /**
- * What to do for the next set of a slot.
- * Same session first (repeat the previous set), otherwise derive the load from the best recent
- * working set: e1RM → load for the bottom of the rep range at the target RIR.
+ * Double progression, from the last sessions on the same machine (newest first):
+ * - every hard set at the top of the range → the smallest jump the equipment allows;
+ * - two sessions short of the range and not improving → 10% lighter;
+ * - otherwise the same weight and one more rep than last time;
+ * - deload week: same weight, few easy reps.
  */
-export function plannedSet(
-  slot: Slot,
-  week: number,
-  loggedThisSession: { weight_kg: number; reps: number }[],
-  last?: { weight_kg: number; reps: number; rir?: number | null }[],
-): Planned {
+export function verdict(slot: Slot, week: number, sessions: PastSet[][], unit: Unit, mode: CountMode): Verdict {
+  const [low, high] = slot.reps;
+  const jump = jumpFor(mode, unit);
+  const usable = sessions.map((l) => hardSets(l).filter((s) => s.weight_kg > 0 || mode === 'added')).filter((l) => l.length);
+  const last = usable[0];
+  if (!last) return { move: 'find', weight: null, reps: [low] };
+  const top = Math.max(...last.map((s) => s.weight_kg));
+  const at = last.filter((s) => s.weight_kg === top);
+  const weight = loadIn(at[0], unit);
+  if (weekRule(week).deload) return { move: 'deload', weight, reps: [low] };
+  if (last.every((s) => s.reps >= high)) {
+    // A 10 lb pin can be a huge jump on a small lift: then earn it with a few more reps first.
+    const best = Math.max(...at.map((s) => e1rm(weight, s.reps, s.rir ?? 0)));
+    const expected = weight > 0 ? 30 * (best / (weight + jump) - 1) : low;
+    if (expected >= low - 2 || Math.min(...last.map((s) => s.reps)) >= high + 4) return { move: 'up', weight: weight + jump, reps: [low] };
+    return { move: 'same', weight, reps: at.map((s) => s.reps + 1) };
+  }
+  const short = (l: PastSet[]) => Math.max(...l.map((s) => s.reps)) < low;
+  const before = usable[1];
+  if (before && weight > 0 && short(last) && short(before) && mean(last) <= mean(before) && Math.max(...before.map((s) => s.weight_kg)) >= top * 0.99) {
+    const lighter = Math.min(weight - jump, Math.floor((weight * 0.9) / jump) * jump);
+    if (lighter > 0) return { move: 'down', weight: lighter, reps: [low] };
+  }
+  return { move: 'same', weight, reps: at.map((s) => Math.min(high, s.reps + 1)) };
+}
+
+/** Easy sets before the hard ones, building up to the working weight. */
+export function warmupsFor(slot: Slot, weight: number | null, unit: Unit, mode: CountMode) {
+  const steps = (slot.warmups ?? 0) >= 2 ? [{ of: 0.5, reps: 8 }, { of: 0.75, reps: 4 }] : slot.warmups ? [{ of: 0.55, reps: 8 }] : [];
+  const jump = jumpFor(mode, unit);
+  return steps.map((s) => ({ weight: weight === null ? null : Math.max(0, Math.round((weight * s.of) / jump) * jump), reps: s.reps }));
+}
+
+export type Planned = {
+  kind: SetKind;
+  move: Move;
+  weight: number | null; // in `unit`
+  unit: Unit;
+  reps: number;
+  rir: number | null; // null on warm-ups
+  number: number; // 1-based, among sets of its kind
+  of: number;
+};
+
+/** The next set of an exercise: the warm-ups still to do, then the hard sets. */
+export function planNext(o: {
+  slot: Slot;
+  week: number;
+  unit: Unit;
+  mode: CountMode;
+  sessions: PastSet[][]; // before today, newest first
+  logged: PastSet[]; // today, this exercise, in order
+  machine?: string;
+  skipWarmup?: boolean;
+  kind?: SetKind; // the person said which one it is
+}): Planned {
+  const t = targetFor(o.slot, o.week);
+  const v = verdict(o.slot, o.week, o.sessions, o.unit, o.mode);
+  const hard = o.logged.filter((s) => s.kind !== 'warmup');
+  const warm = o.logged.length - hard.length;
+  // Another machine mid-exercise has its own load: only repeat a set done on this one.
+  const prev = hard.filter((s) => (s.machine ?? '') === (o.machine ?? '')).at(-1);
+  const weight = prev ? loadIn(prev, o.unit) : v.weight;
+  const ramp = warmupsFor(o.slot, weight, o.unit, o.mode);
+  const kind = o.kind ?? (!hard.length && !o.skipWarmup && warm < ramp.length ? 'warmup' : 'work');
+  if (kind === 'warmup') {
+    const step = ramp[Math.min(warm, ramp.length - 1)] ?? warmupsFor({ ...o.slot, warmups: 1 }, weight, o.unit, o.mode)[0];
+    return { kind, move: v.move, ...step, unit: o.unit, rir: null, number: warm + 1, of: Math.max(ramp.length, warm + 1) };
+  }
+  const k = hard.length;
+  const planned = v.reps[Math.min(k, v.reps.length - 1)];
+  // Chose another weight today: the plan's reps don't fit it, so repeat what was just done.
+  const reps = prev && v.weight !== null && loadIn(prev, o.unit) !== v.weight ? prev.reps : prev ? Math.min(planned, Math.max(prev.reps, 1)) : planned;
+  return { kind, move: v.move, weight, unit: o.unit, reps, rir: targetRirNum(t, k >= t.sets - 1), number: k + 1, of: Math.max(t.sets, k + 1) };
+}
+
+/** The one line that says what to do. */
+export function instruction(p: Planned, gear = ''): string {
+  const load = p.weight === null ? '' : p.weight === 0 ? 'bodyweight' : `${p.weight} ${p.unit}`;
+  if (p.kind === 'warmup') return p.weight === null ? 'Warm up light and easy' : `Warm up with ${load === 'bodyweight' ? 'no weight' : load}`;
+  if (p.weight === null) return `Find a weight for ${p.reps} good reps`;
+  const wearing = gear ? `, first time with ${gear}` : '';
+  if (p.number > 1) return `Repeat ${load}, aim for ${p.reps}`;
+  if (p.move === 'up') return `Go up to ${load}${wearing}`;
+  if (p.move === 'down') return `Back off to ${load}`;
+  if (p.move === 'deload') return `Deload: ${load}, keep it easy`;
+  return `Stay at ${load}, aim for ${p.reps}${wearing}`;
+}
+
+/** A third hard set is only worth it on arms, once the plan allows more sets, and when reps are holding or rising. */
+export function bonusSet(slot: Slot, week: number, muscles: string[], today: PastSet[], last: PastSet[] | undefined) {
   const t = targetFor(slot, week);
-  const isLastSet = loggedThisSession.length >= t.sets - 1;
-  const rir = targetRirNum(t, isLastSet);
-  const prev = loggedThisSession.at(-1);
-  if (prev) return { weight: prev.weight_kg, reps: prev.reps, rir };
-  const reps = slot.reps[0];
-  const working = last && last.length ? workingSets(last).filter((s) => s.weight_kg > 0) : [];
-  if (working.length === 0) return { weight: null, reps, rir };
-  const best = Math.max(...working.map((s) => e1rm(s.weight_kg, s.reps, s.rir ?? 0)));
-  return { weight: roundLoad(best / (1 + (reps + rir) / 30)), reps, rir };
+  const hard = hardSets(today);
+  if (weekRule(week).deload || week < 3 || !slot.priority || t.sets !== 2 || !muscles.some((m) => m === 'biceps' || m === 'triceps')) return false;
+  if (today.filter((s) => s.kind !== 'warmup').length !== t.sets || !last || !hardSets(last).length) return false;
+  const best = (l: PastSet[]) => Math.max(...l.map((s) => e1rm(s.weight_kg, s.reps)));
+  return best(hard) >= best(hardSets(last)) * 0.995;
 }
 
 // ---------- session-level estimates (preview) ----------
@@ -175,7 +252,7 @@ export function estimateMinutes({ slots, cardio }: { slots: Slot[]; cardio?: Ses
   let s = planned ? planned * 60 + 120 : 300;
   for (const slot of slots) {
     const t = targetFor(slot, week);
-    s += t.sets * (45 + restFor(slot)) + 60;
+    s += t.sets * (45 + restFor(slot)) + (slot.warmups ?? 0) * (30 + restFor(slot, true)) + 60;
   }
   return Math.round(s / 60 / 5) * 5;
 }

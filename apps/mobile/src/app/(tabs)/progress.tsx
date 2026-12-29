@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { addDays } from '@/domain/food';
+import { gearName } from '@/domain/gear';
 import { setsPerMuscle } from '@/domain/plan';
 import { PRIMARY } from '@/domain/program';
 import { showKg, type Unit } from '@/domain/units';
@@ -220,7 +221,7 @@ export default function Progress() {
       <SectionHeader title="Strength" />
       {!lifts.length ? <Text style={[T.body, { color: C.muted }]}>Finish a session to start your strength history.</Text> : null}
       {lifts.slice(0, showAll.lifts ? 200 : 6).map((l) => {
-        const k = `${l.exercise}|${l.machine}`;
+        const k = `${l.exercise}|${l.machine}|${l.gear}`;
         const u = units[l.exercise] ?? 'kg';
         const first = l.points[0].e1rm;
         const now = l.points.at(-1)!.e1rm;
@@ -233,7 +234,8 @@ export default function Progress() {
                   {l.exercise}
                 </Text>
                 <Text style={T.caption} numberOfLines={1}>
-                  {l.machine ? `${l.machine} · ` : ''}best {showKg(l.best.weight_kg, u)} {u} × {l.best.reps}
+                  {l.machine ? `${l.machine} · ` : ''}
+                  {l.gear ? `${gearName(l.gear)} · ` : ''}best {showKg(l.best.weight_kg, u)} {u} × {l.best.reps}
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>

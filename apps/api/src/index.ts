@@ -52,6 +52,9 @@ const WorkoutSet = z.object({
   unit: z.enum(['kg', 'lb']).default('kg'),
   weight_in: z.number().nullable().optional(),
   machine: z.string().max(60).default(''),
+  // older app builds don't send these
+  kind: z.enum(['work', 'warmup']).default('work'),
+  gear: z.string().max(60).default(''),
 });
 const Cardio = z.object({
   id: z.number().int(),
@@ -115,9 +118,9 @@ app.post('/v1/sync/workouts', async (c) => {
         await client.query('DELETE FROM workout_set WHERE workout_id = $1', [w.id]);
         for (const s of renumber(body.sets.filter((s) => s.workout_id === w.id))) {
           await client.query(
-            `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-            [s.workout_id, s.slot_index, s.exercise, s.set_index, s.weight_kg, s.reps, s.rir, local(s.created_at), s.unit, s.weight_in ?? null, s.machine],
+            `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine, kind, gear)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+            [s.workout_id, s.slot_index, s.exercise, s.set_index, s.weight_kg, s.reps, s.rir, local(s.created_at), s.unit, s.weight_in ?? null, s.machine, s.kind, s.gear],
           );
         }
         mine.add(w.id);
@@ -154,7 +157,7 @@ app.get('/v1/workouts', async (c) => {
   const ids = workouts.map((w) => w.id);
   const [sets, cardio] = await Promise.all([
     pool.query(
-      `SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, ${stamp('created_at')} AS created_at, unit, weight_in, machine
+      `SELECT workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, ${stamp('created_at')} AS created_at, unit, weight_in, machine, kind, gear
        FROM workout_set WHERE workout_id = ANY($1) ORDER BY workout_id, slot_index, set_index`,
       [ids],
     ),

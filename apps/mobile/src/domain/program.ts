@@ -9,10 +9,11 @@ export type Kind = 'compound' | 'isolation';
 
 export type Slot = {
   exercise: string;
-  sets: number;
+  sets: number; // hard sets; warm-ups come on top
+  warmups?: number; // easy sets before them (0–2)
   reps: [number, number];
   kind: Kind;
-  priority?: boolean; // ▲: add sets here first from week 3
+  priority?: boolean; // ▲: a third hard set is offered here first, from week 3
   note?: string;
   supersetWith?: number; // index of the slot it alternates with
   alts?: string[]; // equivalent swaps (same movement pattern)
@@ -32,12 +33,12 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
     name: 'Push',
     cardio: WARMUP,
     slots: [
-      { exercise: 'Cable Overhead Tricep Extension', sets: 3, reps: [10, 12], kind: 'isolation', priority: true, note: 'Arms first', alts: ['Seated Dumbbell Tricep Extension', 'Lying Tricep Extension'] },
-      { exercise: 'Dumbbell Bench Press', sets: 3, reps: [8, 10], kind: 'compound', note: 'Flat. Control the bottom (shoulder)', alts: ['Chest Press', 'Bench Press', 'Cable Chest Press'] },
-      { exercise: 'Seated Dumbbell Shoulder Press', sets: 2, reps: [8, 10], kind: 'compound', note: 'Shoulder: stay at RIR 3 through week 3', alts: ['Machine Shoulder Press', 'Arnold Press'], rirHold: { rir: '3', untilWeek: 3 } },
-      { exercise: 'High to Low Cable Fly', sets: 2, reps: [10, 12], kind: 'isolation', alts: ['Machine Chest Fly', 'Dumbbell Fly'] },
-      { exercise: 'Standing Machine Lateral Raise', sets: 4, reps: [12, 15], kind: 'isolation', priority: true, alts: ['Cable Lateral Raise', 'Dumbbell Lateral Raise'] },
-      { exercise: 'Tricep Rope Pushdown', sets: 2, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Tricep Pushdown', 'Single Arm Tricep Pushdown'] },
+      { exercise: 'Cable Overhead Tricep Extension', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', priority: true, note: 'Arms first', alts: ['Seated Dumbbell Tricep Extension', 'Lying Tricep Extension'] },
+      { exercise: 'Dumbbell Bench Press', sets: 2, warmups: 1, reps: [8, 10], kind: 'compound', note: 'Flat. Control the bottom (shoulder)', alts: ['Chest Press', 'Bench Press', 'Cable Chest Press'] },
+      { exercise: 'Seated Dumbbell Shoulder Press', sets: 2, warmups: 1, reps: [8, 10], kind: 'compound', note: 'Shoulder: always leave 2–3 reps', alts: ['Machine Shoulder Press', 'Arnold Press'], rirHold: { rir: '2–3', untilWeek: 5 } },
+      { exercise: 'High to Low Cable Fly', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', alts: ['Machine Chest Fly', 'Dumbbell Fly'] },
+      { exercise: 'Standing Machine Lateral Raise', sets: 3, warmups: 1, reps: [12, 15], kind: 'isolation', priority: true, alts: ['Cable Lateral Raise', 'Dumbbell Lateral Raise'] },
+      { exercise: 'Tricep Rope Pushdown', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Tricep Pushdown', 'Single Arm Tricep Pushdown'] },
     ],
   },
   pull: {
@@ -45,13 +46,13 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
     name: 'Pull',
     cardio: WARMUP,
     slots: [
-      { exercise: 'Bayesian Curl', sets: 3, reps: [10, 12], kind: 'isolation', priority: true, note: 'Arms first', alts: ['Cable Bicep Curl', 'Preacher Curl'] },
-      { exercise: 'Pull Ups', sets: 3, reps: [6, 10], kind: 'compound', note: 'Add weight once you hit 10+', alts: ['Lat Pulldown', 'Chin Ups'] },
-      { exercise: 'Seated Cable Row', sets: 3, reps: [8, 10], kind: 'compound', alts: ['Machine Row', 'Chest Supported Dumbbell Row'] },
-      { exercise: 'Machine High Row', sets: 2, reps: [10, 12], kind: 'compound', alts: ['One Arm Lat Pulldown', 'T Bar Row'] },
-      { exercise: 'Cable rear delt fly', sets: 3, reps: [12, 15], kind: 'isolation', alts: ['Machine Reverse Fly', 'Cable Reverse Fly'] },
-      { exercise: 'Face Pull', sets: 2, reps: [12, 15], kind: 'isolation', note: 'Shoulder health' },
-      { exercise: 'Hammer Curl', sets: 2, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Cable Hammer Curl'] },
+      { exercise: 'Bayesian Curl', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', priority: true, note: 'Arms first', alts: ['Cable Bicep Curl', 'Preacher Curl'] },
+      { exercise: 'Pull Ups', sets: 2, reps: [6, 10], kind: 'compound', note: 'Add weight once you hit 10+', alts: ['Lat Pulldown', 'Chin Ups'] },
+      { exercise: 'Seated Cable Row', sets: 2, warmups: 1, reps: [8, 10], kind: 'compound', alts: ['Machine Row', 'Chest Supported Dumbbell Row'] },
+      { exercise: 'Machine High Row', sets: 2, warmups: 1, reps: [10, 12], kind: 'compound', alts: ['One Arm Lat Pulldown', 'T Bar Row'] },
+      { exercise: 'Cable rear delt fly', sets: 2, warmups: 1, reps: [12, 15], kind: 'isolation', alts: ['Machine Reverse Fly', 'Cable Reverse Fly'] },
+      { exercise: 'Face Pull', sets: 2, warmups: 1, reps: [12, 15], kind: 'isolation', note: 'Shoulder health' },
+      { exercise: 'Hammer Curl', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Cable Hammer Curl'] },
     ],
   },
   legs: {
@@ -59,12 +60,12 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
     name: 'Legs',
     cardio: WARMUP,
     slots: [
-      { exercise: 'Hack Squat', sets: 3, reps: [6, 8], kind: 'compound', priority: true, alts: ['Pendulum Squat', 'Smith Machine Squat', 'Sled Leg Press'] },
-      { exercise: 'Lying Leg Curl', sets: 3, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Seated Leg Curl', 'Standing Leg Curl'] },
-      { exercise: 'Machine bulgarian', sets: 2, reps: [8, 10], kind: 'compound', priority: true, note: 'Per leg', alts: ['Smith Machine Bulgarian Split Squat', 'Dumbbell Bulgarian Split Squat'] },
-      { exercise: 'Leg Extension', sets: 2, reps: [12, 15], kind: 'isolation', priority: true },
-      { exercise: 'Hip Adduction', sets: 2, reps: [12, 15], kind: 'isolation' },
-      { exercise: 'Seated Calf Raise', sets: 3, reps: [12, 15], kind: 'isolation', note: 'Pause in the stretch', alts: ['Machine Calf Raise'] },
+      { exercise: 'Hack Squat', sets: 2, warmups: 2, reps: [6, 8], kind: 'compound', priority: true, alts: ['Pendulum Squat', 'Smith Machine Squat', 'Sled Leg Press'] },
+      { exercise: 'Lying Leg Curl', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Seated Leg Curl', 'Standing Leg Curl'] },
+      { exercise: 'Machine bulgarian', sets: 2, warmups: 1, reps: [8, 10], kind: 'compound', priority: true, note: 'Per leg', alts: ['Smith Machine Bulgarian Split Squat', 'Dumbbell Bulgarian Split Squat'] },
+      { exercise: 'Leg Extension', sets: 2, warmups: 1, reps: [12, 15], kind: 'isolation', priority: true },
+      { exercise: 'Hip Adduction', sets: 2, warmups: 1, reps: [12, 15], kind: 'isolation' },
+      { exercise: 'Seated Calf Raise', sets: 2, warmups: 1, reps: [12, 15], kind: 'isolation', note: 'Pause in the stretch', alts: ['Machine Calf Raise'] },
       { exercise: "Captain's Chair Knee Raise", sets: 2, reps: [10, 15], kind: 'isolation' },
     ],
   },
@@ -73,13 +74,13 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
     name: 'Upper',
     cardio: WARMUP,
     slots: [
-      { exercise: 'Machine Bicep Curl', sets: 3, reps: [8, 12], kind: 'isolation', priority: true, note: 'Arms first, superset', supersetWith: 1, alts: ['Preacher Curl', 'Cable Bicep Curl'] },
-      { exercise: 'Seated Dumbbell Tricep Extension', sets: 3, reps: [8, 12], kind: 'isolation', priority: true, note: 'Superset', supersetWith: 0, alts: ['Cable Overhead Tricep Extension'] },
-      { exercise: 'Incline Dumbbell Bench Press', sets: 3, reps: [6, 8], kind: 'compound', alts: ['Incline Machine Bench Press', 'Incline Bench Press'] },
-      { exercise: 'Neutral Grip Lat Pulldown', sets: 3, reps: [8, 10], kind: 'compound', alts: ['Lat Pulldown', 'Pull Ups'] },
-      { exercise: 'Machine Row', sets: 3, reps: [8, 10], kind: 'compound', alts: ['Seated Cable Row', 'Chest Supported Dumbbell Row'] },
-      { exercise: 'Machine Chest Fly', sets: 2, reps: [10, 12], kind: 'isolation', note: 'Control the stretch', alts: ['Incline machine fly', 'High to Low Cable Fly'] },
-      { exercise: 'Cable Lateral Raise', sets: 3, reps: [10, 15], kind: 'isolation', priority: true, alts: ['Standing Machine Lateral Raise', 'Dumbbell Lateral Raise'] },
+      { exercise: 'Machine Bicep Curl', sets: 2, warmups: 1, reps: [8, 12], kind: 'isolation', priority: true, note: 'Arms first, superset', supersetWith: 1, alts: ['Preacher Curl', 'Cable Bicep Curl'] },
+      { exercise: 'Seated Dumbbell Tricep Extension', sets: 2, warmups: 1, reps: [8, 12], kind: 'isolation', priority: true, note: 'Superset', supersetWith: 0, alts: ['Cable Overhead Tricep Extension'] },
+      { exercise: 'Incline Dumbbell Bench Press', sets: 2, warmups: 1, reps: [6, 8], kind: 'compound', alts: ['Incline Machine Bench Press', 'Incline Bench Press'] },
+      { exercise: 'Neutral Grip Lat Pulldown', sets: 2, warmups: 1, reps: [8, 10], kind: 'compound', alts: ['Lat Pulldown', 'Pull Ups'] },
+      { exercise: 'Machine Row', sets: 2, warmups: 1, reps: [8, 10], kind: 'compound', alts: ['Seated Cable Row', 'Chest Supported Dumbbell Row'] },
+      { exercise: 'Machine Chest Fly', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', note: 'Control the stretch', alts: ['Incline machine fly', 'High to Low Cable Fly'] },
+      { exercise: 'Cable Lateral Raise', sets: 3, warmups: 1, reps: [10, 15], kind: 'isolation', priority: true, alts: ['Standing Machine Lateral Raise', 'Dumbbell Lateral Raise'] },
     ],
   },
   lower: {
@@ -87,13 +88,13 @@ const JUAN_SESSIONS: Record<SessionKey, Session> = {
     name: 'Lower',
     cardio: WARMUP,
     slots: [
-      { exercise: 'Sled Leg Press', sets: 3, reps: [8, 12], kind: 'compound', priority: true, alts: ['Hack Squat', 'Pendulum Squat'] },
-      { exercise: 'Romanian Deadlift', sets: 3, reps: [8, 10], kind: 'compound', priority: true, alts: ['Machine RDL', 'Dumbbell Romanian Deadlift', 'Stiff Leg Deadlift'] },
-      { exercise: 'Seated Leg Curl', sets: 3, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Lying Leg Curl'] },
-      { exercise: 'Machine Hip Thrust', sets: 2, reps: [8, 12], kind: 'compound', alts: ['Glute Kickback'] },
-      { exercise: 'Leg Extension', sets: 2, reps: [10, 12], kind: 'isolation', priority: true },
-      { exercise: 'Sled Press Calf Raise', sets: 3, reps: [10, 15], kind: 'isolation', alts: ['Machine Calf Raise', 'Seated Calf Raise'] },
-      { exercise: 'Cable Crunch', sets: 2, reps: [10, 15], kind: 'isolation' },
+      { exercise: 'Sled Leg Press', sets: 2, warmups: 2, reps: [8, 12], kind: 'compound', priority: true, alts: ['Hack Squat', 'Pendulum Squat'] },
+      { exercise: 'Romanian Deadlift', sets: 2, warmups: 2, reps: [8, 10], kind: 'compound', priority: true, alts: ['Machine RDL', 'Dumbbell Romanian Deadlift', 'Stiff Leg Deadlift'] },
+      { exercise: 'Seated Leg Curl', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', priority: true, alts: ['Lying Leg Curl'] },
+      { exercise: 'Machine Hip Thrust', sets: 2, warmups: 1, reps: [8, 12], kind: 'compound', alts: ['Glute Kickback'] },
+      { exercise: 'Leg Extension', sets: 2, warmups: 1, reps: [10, 12], kind: 'isolation', priority: true },
+      { exercise: 'Sled Press Calf Raise', sets: 2, warmups: 1, reps: [10, 15], kind: 'isolation', alts: ['Machine Calf Raise', 'Seated Calf Raise'] },
+      { exercise: 'Cable Crunch', sets: 2, warmups: 1, reps: [10, 15], kind: 'isolation' },
     ],
   },
 };
@@ -110,8 +111,8 @@ export type WeekRule = {
 const JUAN_WEEKS: WeekRule[] = [
   { label: 'Intro week', compoundRir: '3', isolationRir: '2–3', lastSetFailure: false, deload: false, note: 'Find your working loads. Leave reps in the tank.' },
   { label: 'Build', compoundRir: '2', isolationRir: '1–2', lastSetFailure: false, deload: false },
-  { label: 'Build', compoundRir: '2', isolationRir: '1', lastSetFailure: false, deload: false, note: '+1 set on ▲ exercises if recovered' },
-  { label: 'Push', compoundRir: '1–2', isolationRir: '1', lastSetFailure: true, deload: false },
+  { label: 'Build', compoundRir: '1', isolationRir: '1', lastSetFailure: true, deload: false },
+  { label: 'Push', compoundRir: '1', isolationRir: '1', lastSetFailure: true, deload: false },
   { label: 'Peak', compoundRir: '1', isolationRir: '1', lastSetFailure: true, deload: false, note: 'Go for PRs' },
   { label: 'Deload', compoundRir: '3–4', isolationRir: '3', lastSetFailure: false, deload: true, note: 'Half the sets, same loads' },
 ];

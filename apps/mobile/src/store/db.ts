@@ -146,6 +146,27 @@ export async function migrate(db: SQLiteDatabase) {
       COMMIT;
     `);
   }
+  if (v < 9) {
+    // kind: 'work' or 'warmup' (never counts). gear: what was worn ('belt', 'belt,straps', '' = nothing).
+    // Older sets never said: a clearly lighter set before the heaviest one was the warm-up.
+    await db.execAsync(`
+      BEGIN;
+      ALTER TABLE workout_set ADD COLUMN kind TEXT NOT NULL DEFAULT 'work';
+      ALTER TABLE workout_set ADD COLUMN gear TEXT NOT NULL DEFAULT '';
+      UPDATE workout_set SET kind = 'warmup' WHERE EXISTS (
+        SELECT 1 FROM workout_set t
+        WHERE t.workout_id = workout_set.workout_id AND t.slot_index = workout_set.slot_index
+          AND t.exercise = workout_set.exercise AND t.machine = workout_set.machine
+          AND t.set_index > workout_set.set_index AND workout_set.weight_kg < t.weight_kg * 0.9
+          AND t.weight_kg = (SELECT MAX(m.weight_kg) FROM workout_set m WHERE m.workout_id = t.workout_id
+            AND m.slot_index = t.slot_index AND m.exercise = t.exercise AND m.machine = t.machine)
+          AND NOT EXISTS (SELECT 1 FROM workout_set e WHERE e.workout_id = t.workout_id AND e.slot_index = t.slot_index
+            AND e.exercise = t.exercise AND e.machine = t.machine AND e.weight_kg = t.weight_kg AND e.set_index < workout_set.set_index)
+      );
+      PRAGMA user_version = 9;
+      COMMIT;
+    `);
+  }
 }
 
 /** SQL for the id the server knows a row by. */
@@ -173,6 +194,8 @@ export type SetRow = {
   unit?: 'kg' | 'lb';
   weight_in?: number | null;
   machine?: string;
+  kind?: 'work' | 'warmup';
+  gear?: string;
 };
 
 export type CardioRow = {

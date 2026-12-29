@@ -2,6 +2,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { GEAR, gearList, toggleGear } from '@/domain/gear';
+import type { SetKind } from '@/domain/plan';
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
 import type { SetRow } from '@/store/db';
 import { machinesFor } from '@/store/machines';
@@ -10,7 +12,7 @@ import { Button, Chip, RirPicker, Stepper } from './kit';
 import { Sheet } from './Sheet';
 import { S, T } from './theme';
 
-export type SetEdit = { weight_kg: number; reps: number; rir: number | null; unit: Unit; weight_in: number; machine?: string };
+export type SetEdit = { weight_kg: number; reps: number; rir: number | null; unit: Unit; weight_in: number; machine?: string; kind?: SetKind; gear?: string };
 
 /** Fix a logged set: weight, unit, reps, RIR, or delete it. Mount with key={set.id}. */
 export function SetEditSheet({
@@ -28,6 +30,8 @@ export function SetEditSheet({
   const [weight, setWeight] = useState(String(set.unit === 'lb' && set.weight_in != null ? set.weight_in : showKg(set.weight_kg, set.unit ?? 'kg')));
   const [reps, setReps] = useState(String(set.reps));
   const [rir, setRir] = useState<number | null>(set.rir);
+  const [kind, setKind] = useState<SetKind>(set.kind ?? 'work');
+  const [gear, setGear] = useState(set.gear ?? '');
   const db = useSQLiteContext();
   const [machine, setMachine] = useState(set.machine ?? '');
   const [machines, setMachines] = useState<string[]>([]);
@@ -62,6 +66,12 @@ export function SetEditSheet({
           <View style={{ marginTop: S.md }}>
             <RirPicker value={rir} onChange={setRir} compact />
           </View>
+          <View style={styles.machines}>
+            <Chip label="Warm-up" selected={kind === 'warmup'} onPress={() => setKind(kind === 'warmup' ? 'work' : 'warmup')} />
+            {GEAR.map((g) => (
+              <Chip key={g.key} label={g.label} selected={gearList(gear).includes(g.key)} onPress={() => setGear(toggleGear(gear, g.key))} />
+            ))}
+          </View>
           {machines.length ? (
             <View style={styles.machines}>
               {['', ...machines].map((m) => (
@@ -75,7 +85,7 @@ export function SetEditSheet({
             size="lg"
             disabled={!valid}
             style={{ marginTop: S.xl }}
-            onPress={() => onSave({ weight_kg: Math.round(toKg(w, unit) * 100) / 100, reps: r, rir, unit, weight_in: w, machine })}
+            onPress={() => onSave({ weight_kg: Math.round(toKg(w, unit) * 100) / 100, reps: r, rir, unit, weight_in: w, machine, kind, gear })}
           />
           <Button label="Delete set" kind="outline" size="lg" icon="delete-outline" style={{ marginTop: S.sm }} onPress={onDelete} />
       </ScrollView>
