@@ -234,7 +234,51 @@ function cacheFood(f: TFood) {
   foodCache.rows = [...foodCache.rows.filter((r) => r.id !== f.id), f];
 }
 export function warmFoods() {
-  if (TANDOOR_URL && TANDOOR_TOKEN) refreshFoods().catch((e) => console.warn('tandoor warm-up failed', e));
+  if (!TANDOOR_URL || !TANDOOR_TOKEN) return;
+  refreshFoods()
+    .then(refreshRecipes)
+    .catch((e) => console.warn('tandoor warm-up failed', e));
+}
+
+// Same for recipes: Tandoor needs one request per recipe and sometimes times out. Answer from the last good
+// copy, except right after a change, when the copy is only used if Tandoor doesn't answer.
+type RecipeOut = ReturnType<typeof summarize>;
+let recipeCache: { at: number; rows: RecipeOut[] } | null = null;
+let recipesChanged = 0;
+let loadingRecipes: { since: number; rows: Promise<RecipeOut[]> } | null = null;
+function refreshRecipes() {
+  // A read that started before the last change would bring the old version back.
+  if (loadingRecipes?.since === recipesChanged) return loadingRecipes.rows;
+  const since = recipesChanged;
+  const rows = (async () => {
+    // The list endpoint omits steps, so fetch each recipe; there are only a handful.
+    const [list, conv] = await Promise.all([all<{ id: number }>('recipe/'), conversions()]);
+    const full = await Promise.all(list.map((r) => t<TRecipe>(`recipe/${r.id}/`)));
+    const out = full.map((r) => summarize(r, conv)).sort((a, b) => a.name.localeCompare(b.name));
+    if (since === recipesChanged) recipeCache = { at: Date.now(), rows: out };
+    return out;
+  })().finally(() => {
+    if (loadingRecipes?.rows === rows) loadingRecipes = null;
+  });
+  loadingRecipes = { since, rows };
+  return rows;
+}
+async function recipes() {
+  const old = recipeCache;
+  if (!old) return refreshRecipes();
+  if (old.at) {
+    if (Date.now() - old.at > 60_000) refreshRecipes().catch((e) => console.warn('tandoor recipe refresh failed', e));
+    return old.rows;
+  }
+  return refreshRecipes().catch((e) => {
+    console.warn('tandoor recipes failed, using the last copy', e);
+    return old.rows;
+  });
+}
+/** A recipe or an ingredient's nutrition changed. */
+function staleRecipes() {
+  recipesChanged++;
+  if (recipeCache) recipeCache = { ...recipeCache, at: 0 };
 }
 
 const Per100Body = z.object({ kcal: z.number(), protein_g: z.number(), carbs_g: z.number(), fat_g: z.number() });
@@ -276,10 +320,7 @@ export function tandoorRoutes(app: Hono<AppEnv>) {
   });
 
   app.get('/v1/recipes', async (c) => {
-    // The list endpoint omits steps, so fetch each recipe; there are only a handful.
-    const [list, conv] = await Promise.all([all<{ id: number }>('recipe/'), conversions()]);
-    const full = await Promise.all(list.map((r) => t<TRecipe>(`recipe/${r.id}/`)));
-    return c.json(full.map((r) => summarize(r, conv)).sort((a, b) => a.name.localeCompare(b.name)));
+    return c.json(await recipes());
   });
 
   app.get('/v1/recipes/:id', async (c) => c.json(summarize(await t<TRecipe>(`recipe/${Number(c.req.param('id'))}/`), await conversions())));
@@ -287,6 +328,7 @@ export function tandoorRoutes(app: Hono<AppEnv>) {
   app.post('/v1/recipes', async (c) => {
     const b = RecipeBody.parse(await c.req.json());
     const r = await t<TRecipe>('recipe/', { method: 'POST', body: JSON.stringify(recipePayload(b)) });
+    staleRecipes();
     return c.json(summarize(await t<TRecipe>(`recipe/${r.id}/`), await conversions()));
   });
 
@@ -295,11 +337,13 @@ export function tandoorRoutes(app: Hono<AppEnv>) {
     const id = Number(c.req.param('id'));
     const b = RecipeBody.parse(await c.req.json());
     await t(`recipe/${id}/`, { method: 'PATCH', body: JSON.stringify(recipePayload(b)) });
+    staleRecipes();
     return c.json(summarize(await t<TRecipe>(`recipe/${id}/`), await conversions()));
   });
 
   app.delete('/v1/recipes/:id', async (c) => {
     await t(`recipe/${Number(c.req.param('id'))}/`, { method: 'DELETE' });
+    staleRecipes();
     return c.json({ ok: true });
   });
 
@@ -325,6 +369,7 @@ export function tandoorRoutes(app: Hono<AppEnv>) {
       ? await t<TFood>(`food/${same.id}/`, { method: 'PATCH', body: JSON.stringify(props) })
       : await t<TFood>('food/', { method: 'POST', body: JSON.stringify({ name: b.name, ...props }) });
     cacheFood(food);
+    staleRecipes();
     return c.json(foodOut(food));
   });
 }

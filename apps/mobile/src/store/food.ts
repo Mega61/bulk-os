@@ -1,7 +1,7 @@
 import { File as FsFile } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { addDays, fold, GENERIC, totals, type CatalogFood, type FoodDef, type Item, type Per100, type SlotKey, type TrainingDay } from '@/domain/food';
+import { addDays, fold, mealKey, plausible, STANDARD, totals, type CatalogFood, type FoodDef, type Item, type Per100, type SlotKey, type TrainingDay } from '@/domain/food';
 
 import { API_URL, OFFLINE, request } from './api';
 import { CLIENT_ID, inTx, newId } from './db';
@@ -44,7 +44,7 @@ export async function catalog(db: SQLiteDatabase): Promise<CatalogFood[]> {
   const shared: PantryRow[] = JSON.parse((await getMeta(db, 'pantry')) ?? '[]');
   const recent = await recentFoods(db);
   const uses = new Map(recent.map((r) => [fold(r.name), r]));
-  const basics = new Map(GENERIC.map((g) => [fold(g.name), g]));
+  const basics = new Map(STANDARD.map((g) => [fold(g.name), g]));
   const seen = new Set<string>();
   const out: CatalogFood[] = [];
   const add = (f: CatalogFood) => {
@@ -70,7 +70,7 @@ export async function catalog(db: SQLiteDatabase): Promise<CatalogFood[]> {
   }
   mine.forEach(add);
   for (const p of pantry.values()) add({ name: p.name, ...p.per100!, source: 'pantry' });
-  GENERIC.forEach((g) => add({ ...g, source: 'generic' }));
+  STANDARD.forEach((g) => add({ ...g, source: 'generic' }));
   for (const p of shared) if (!p.per100) add({ name: p.name, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, source: 'pantry', nodata: true });
   return out;
 }
@@ -109,13 +109,21 @@ export async function estimateFood(name: string): Promise<FoodDef> {
   return { ...f, serving_g: f.serving_g ?? undefined };
 }
 
+/** A food nobody has: estimated and saved on this phone, ready to log. Throws when the numbers can't be right. */
+export async function quickFood(db: SQLiteDatabase, name: string): Promise<FoodDef> {
+  const f = { ...(await estimateFood(name)), name };
+  if (!plausible(f) || !f.kcal && f.protein_g + f.carbs_g + f.fat_g > 2) throw new Error('That estimate looks wrong. Check the numbers.');
+  await saveFood(db, f, 'ai');
+  return f;
+}
+
 /** Meals of the last two weeks, one per combination of foods, newest first: "the same as yesterday" in one tap. */
 export async function recentMeals(db: SQLiteDatabase, limit = 12): Promise<Meal[]> {
   const meals = await mealsBetween(db, localStamp(new Date(Date.now() - 14 * 86_400_000)), '9999');
   const seen = new Set<string>();
   const out: Meal[] = [];
   for (const m of meals.reverse()) {
-    const k = m.items.map((i) => fold(i.name)).sort().join('|');
+    const k = mealKey(m.items);
     if (!m.items.length || seen.has(k)) continue;
     seen.add(k);
     out.push(m);
@@ -162,7 +170,7 @@ export async function deleteMeal(db: SQLiteDatabase, id: string) {
   await markDeleted(db, 'meal_deleted', [id]);
 }
 
-async function mealsBetween(db: SQLiteDatabase, from: string, to: string): Promise<Meal[]> {
+export async function mealsBetween(db: SQLiteDatabase, from: string, to: string): Promise<Meal[]> {
   const meals = await db.getAllAsync<Omit<Meal, 'items'>>('SELECT * FROM meal WHERE eaten_at >= ? AND eaten_at < ? ORDER BY eaten_at', from, to);
   const items = await db.getAllAsync<Item & { meal_id: string }>(
     `SELECT i.meal_id, i.name, i.grams, i.kcal, i.protein_g, i.carbs_g, i.fat_g FROM meal_item i JOIN meal m ON m.id = i.meal_id

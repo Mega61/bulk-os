@@ -7,10 +7,12 @@ import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Pressable,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  closestFoods,
   fold,
   gramStep,
   isDry,
   keepOrder,
+  mealKey,
   onPlate,
   portion,
   searchFoods,
@@ -27,9 +29,10 @@ import {
   type SlotKey,
   type TrainingDay,
 } from '@/domain/food';
-import { catalog, deleteFood, localStamp, recentMeals, saveMeal, today, trainingToday, type Meal } from '@/store/food';
+import { catalog, deleteFood, localStamp, recentMeals, quickFood, saveMeal, today, trainingToday, type Meal } from '@/store/food';
 import { refreshPantry, saveIngredient } from '@/store/recipes';
 import { syncAll } from '@/store/sync';
+import { deleteUsual, loadUsuals, saveUsual, usualTitle, type Usual } from '@/store/usuals';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
 import { FoodForm } from '@/ui/FoodForm';
 import { Button, Chip, Icon, useConfirm } from '@/ui/kit';
@@ -47,6 +50,7 @@ type Row =
   | { kind: 'food'; key: string; food: CatalogFood }
   | { kind: 'meal'; key: string; title: string; sub: string; items: Item[] }
   | { kind: 'item'; key: string; item: Item }
+  | { kind: 'estimate'; key: string }
   | { kind: 'head'; key: string; title: string };
 
 /**
@@ -70,7 +74,9 @@ export default function AddFood() {
   const [foods, setFoods] = useState<CatalogFood[] | null>(null);
   const [recent, setRecent] = useState<Meal[]>([]);
   const [plate, setPlate] = useState<Item[]>([]);
-  const [form, setForm] = useState<{ food: Partial<CatalogFood>; add: boolean } | null>(null);
+  const [usuals, setUsuals] = useState<Usual[]>([]);
+  const [estimating, setEstimating] = useState(false);
+  const [form, setForm] = useState<{ food: Partial<CatalogFood>; add: boolean; error?: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   const search = useRef<ComponentRef<typeof TextInput>>(null);
@@ -81,6 +87,7 @@ export default function AddFood() {
   useEffect(() => {
     load();
     recentMeals(db).then(setRecent);
+    loadUsuals(db).then(setUsuals);
     // What the other phone added; the cached list is already on screen.
     refreshPantry(db).then(load, () => {});
   }, [db, load]);
@@ -112,9 +119,20 @@ export default function AddFood() {
 
   const rows = useMemo<Row[]>(() => {
     if (tab === 'plate') return plate.map((item) => ({ kind: 'item', key: `i:${fold(item.name)}`, item }));
-    if (tab === 'foods') return searchFoods(foods ?? [], q).map((food) => ({ kind: 'food', key: `f:${fold(food.name)}`, food }));
     const words = fold(q).split(/\s+/).filter(Boolean);
     const hit = (s: string) => words.every((w) => fold(s).includes(w));
+    if (tab === 'foods') {
+      if (!foods) return [];
+      const row = (food: CatalogFood): Row => ({ kind: 'food', key: `f:${fold(food.name)}`, food });
+      const mine: Row[] = usuals
+        .filter((u) => hit(`${u.name} ${u.items.map((i) => i.name).join(' ')}`))
+        .map((u) => ({ kind: 'meal', key: `u:${u.id}`, title: usualTitle(u), sub: sums(u.items), items: u.items }));
+      const found = searchFoods(foods, q).map(row);
+      const top: Row[] = mine.length ? [{ kind: 'head', key: 'h:usuals', title: 'Usuals' }, ...mine] : [];
+      if (found.length) return top.length ? [...top, { kind: 'head', key: 'h:foods', title: 'Foods' }, ...found] : found;
+      const near = closestFoods(foods, q).map(row);
+      return [...top, { kind: 'estimate', key: 'estimate' }, ...(near.length ? [{ kind: 'head', key: 'h:near', title: 'Closest' } as Row, ...near] : [])];
+    }
     const here = <M extends { slot: SlotKey }>(l: M[]) => [...l].sort((a, b) => Number(b.slot === slot) - Number(a.slot === slot));
     const again: Row[] = here(recent)
       .map((m) => ({ m, title: m.items.map((i) => i.name).join(', ') }))
@@ -127,13 +145,29 @@ export default function AddFood() {
       ...(again.length ? [{ kind: 'head', key: 'h:again', title: 'Again' } as Row, ...again] : []),
       ...(plan.length ? [{ kind: 'head', key: 'h:plan', title: 'From the plan' } as Row, ...plan] : []),
     ];
-  }, [tab, plate, foods, q, recent, slot]);
+  }, [tab, plate, foods, q, recent, slot, usuals]);
 
   const toggle = (items: Item[]) => {
     Haptics.selectionAsync().catch(() => {});
     const next = toggleOnPlate(plate, items);
     setPlate(next);
     if (!next.length && tab === 'plate') setTab('foods');
+  };
+  /** Nobody has it: estimate it, save it and put it on the plate. No connection or odd numbers: the form. */
+  const estimate = async () => {
+    const name = q.trim();
+    if (estimating || name.length < 2) return;
+    setEstimating(true);
+    try {
+      const f = await quickFood(db, name);
+      setPlate((p) => (onPlate(p, f.name) ? p : [...p, portion(f)]));
+      Haptics.selectionAsync().catch(() => {});
+      await load();
+    } catch (e) {
+      setForm({ food: { name }, add: true, error: `${(e as Error).message.replace(/\.?$/, '.')} You can type the numbers.` });
+    } finally {
+      setEstimating(false);
+    }
   };
   const setGrams = (name: string, grams: number) => setPlate(plate.map((i) => (fold(i.name) === fold(name) ? { ...i, grams: Math.max(0, grams) } : i)));
 
@@ -151,6 +185,15 @@ export default function AddFood() {
   };
 
   const ready = plate.filter((i) => i.grams > 0);
+  const usual = usuals.find((u) => mealKey(u.items) === mealKey(ready));
+  const sameGrams = !!usual && ready.every((i) => onPlate(usual.items, i.name)?.grams === i.grams);
+  const keepUsual = async () => {
+    if (usual && sameGrams) await deleteUsual(db, usual.id);
+    else await saveUsual(db, ready, usual?.name);
+    Haptics.selectionAsync().catch(() => {});
+    setUsuals(await loadUsuals(db));
+    syncAll(db).catch(() => {});
+  };
   const log = async () => {
     if (saving || !ready.length) return;
     setSaving(true);
@@ -179,6 +222,19 @@ export default function AddFood() {
 
   const renderRow = ({ item: row }: { item: Row }) => {
     if (row.kind === 'head') return <Text style={[T.label, styles.head]}>{row.title}</Text>;
+    if (row.kind === 'estimate') {
+      return (
+        <Pressable style={styles.row} onPress={estimate} disabled={estimating} android_ripple={{ color: C.lineSoft }} accessibilityRole="button">
+          <View style={styles.name}>
+            <Text style={T.bodyStrong} numberOfLines={1}>
+              {estimating ? 'Estimating…' : `Estimate “${typed}”`}
+            </Text>
+            <Text style={T.caption}>Adds it with typical numbers</Text>
+          </View>
+          <View style={styles.icon}>{estimating ? <ActivityIndicator color={C.accent} /> : <Icon name="creation" />}</View>
+        </Pressable>
+      );
+    }
     if (row.kind === 'meal') {
       const on = row.items.every((i) => onPlate(plate, i.name));
       return (
@@ -201,13 +257,13 @@ export default function AddFood() {
     const name = row.kind === 'food' ? row.food.name : row.item.name;
     const on = onPlate(plate, name);
     const nodata = row.kind === 'food' && row.food.nodata;
-    const usual = on ?? portion(row.kind === 'food' ? row.food : { ...row.item, serving_g: row.item.grams });
+    const portionNow = on ?? portion(row.kind === 'food' ? row.food : { ...row.item, serving_g: row.item.grams });
     const editable = tab === 'plate' && food && food.source !== 'batch' && food.source !== 'generic';
     return (
       <View style={styles.row}>
         <Pressable
           style={styles.press}
-          onPress={() => (nodata ? setForm({ food: { name }, add: true }) : toggle([usual]))}
+          onPress={() => (nodata ? setForm({ food: { name }, add: true }) : toggle([portionNow]))}
           android_ripple={{ color: C.lineSoft }}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: !!on }}
@@ -217,7 +273,7 @@ export default function AddFood() {
               {name}
             </Text>
             <Text style={[T.caption, nodata && { color: C.warn }]} numberOfLines={1}>
-              {nodata ? 'No nutrition yet · tap to add it' : `${on ? '' : `${usual.grams} g${food && isDry(food) ? ' dry' : ''} · `}${sums([usual])}`}
+              {nodata ? 'No nutrition yet · tap to add it' : `${food?.source === 'ai' ? 'estimate · ' : ''}${on ? '' : `${portionNow.grams} g${food && isDry(food) ? ' dry' : ''} · `}${sums([portionNow])}`}
             </Text>
           </View>
           {on ? null : (
@@ -321,7 +377,17 @@ export default function AddFood() {
         initialNumToRender={14}
         ListFooterComponent={
           tab === 'plate' ? (
-            <Button label="Add more" icon="plus" kind="outline" style={{ marginTop: S.md }} onPress={() => show('foods')} />
+            <View style={{ gap: S.sm, marginTop: S.md }}>
+              <Button label="Add more" icon="plus" kind="outline" onPress={() => show('foods')} />
+              {ready.length > 1 ? (
+                <Button
+                  label={!usual ? 'Save as usual' : sameGrams ? 'Remove from usuals' : 'Update usual'}
+                  icon={usual && sameGrams ? 'star-off-outline' : 'star-outline'}
+                  kind="text"
+                  onPress={keepUsual}
+                />
+              ) : null}
+            </View>
           ) : tab === 'foods' && foods ? (
             <Pressable style={styles.row} onPress={() => setForm({ food: { name: typed }, add: true })} android_ripple={{ color: C.lineSoft }}>
               <Text style={[T.bodyStrong, { flex: 1 }]} numberOfLines={1}>
@@ -357,6 +423,7 @@ export default function AddFood() {
       {form ? (
         <FoodForm
           food={form.food}
+          error={form.error}
           onClose={() => setForm(null)}
           onSave={async (f) => {
             const { food: was, add } = form;

@@ -1,6 +1,8 @@
 // Food logging: everything per 100 g so grams stay editable. Generic values are typical
 // cooked/as-served figures; a scanned label always wins over them.
 
+import { FOOD_TABLE } from './foodTable';
+
 export type Per100 = { kcal: number; protein_g: number; carbs_g: number; fat_g: number };
 export type FoodDef = Per100 & { name: string; serving_g?: number; alt?: string }; // alt: other names it's searched by
 export type Item = Per100 & { name: string; grams: number };
@@ -64,7 +66,7 @@ export const GENERIC: FoodDef[] = [
   { name: 'Watermelon', alt: 'sandia patilla', kcal: 30, protein_g: 0.6, carbs_g: 7.6, fat_g: 0.2, serving_g: 200 },
   { name: 'Strawberries', alt: 'fresas', kcal: 32, protein_g: 0.7, carbs_g: 7.7, fat_g: 0.3, serving_g: 100 },
   { name: 'Blueberries', alt: 'arandanos', kcal: 57, protein_g: 0.7, carbs_g: 14.5, fat_g: 0.3, serving_g: 50 },
-  { name: 'Grapes', alt: 'uvas', kcal: 69, protein_g: 0.7, carbs_g: 18, fat_g: 0.2, serving_g: 100 },
+  { name: 'Grapes', alt: 'uvas verdes rojas moradas green red uva', kcal: 69, protein_g: 0.7, carbs_g: 18, fat_g: 0.2, serving_g: 100 },
   { name: 'Avocado', alt: 'aguacate', kcal: 160, protein_g: 2, carbs_g: 8.5, fat_g: 14.7, serving_g: 70 },
   { name: 'Whole milk', alt: 'leche entera', kcal: 61, protein_g: 3.2, carbs_g: 4.8, fat_g: 3.3, serving_g: 250 },
   { name: 'Lactose-free milk', alt: 'leche deslactosada', kcal: 52, protein_g: 3.2, carbs_g: 4.8, fat_g: 2, serving_g: 250 },
@@ -138,6 +140,9 @@ export const GENERIC: FoodDef[] = [
   { name: 'Ajiaco', alt: 'sopa', kcal: 85, protein_g: 6, carbs_g: 10, fat_g: 2.2, serving_g: 450 },
   { name: 'Sancocho', alt: 'sopa', kcal: 75, protein_g: 5.5, carbs_g: 9, fat_g: 1.8, serving_g: 450 },
 ];
+
+/** The basics plus the bigger table: every food that needs no label and no connection. */
+export const STANDARD: FoodDef[] = [...GENERIC, ...FOOD_TABLE];
 
 const g = (name: string, grams: number): Item => {
   const f = GENERIC.find((x) => x.name === name)!;
@@ -222,21 +227,24 @@ export type CatalogFood = FoodDef & { source: string; id?: number; uses?: number
 const stem = (w: string) => (w.length > 5 && w.endsWith('es') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
 
 /**
- * Every word must match the name or its other names. Best first: whole name, then names starting with the
+ * Every word must match the name or its other names, which count the same. Best first: whole name, then names starting with the
  * search, then what you eat most. Foods without nutrition go last, and only show when searched for.
  */
 export function searchFoods(all: CatalogFood[], q: string, limit = 80) {
   const words = fold(q).split(/\s+/).filter(Boolean).map(stem);
   if (!words.length) return all.filter((f) => !f.nodata).slice(0, limit);
   const whole = words.join(' ');
+  const starts = new RegExp(`^${whole.replace(/[^a-z0-9 ]/g, '.')}(e?s)?([^a-z]|$)`);
   const scored: { f: CatalogFood; score: number; i: number }[] = [];
   all.forEach((f, i) => {
     const name = fold(f.name);
-    const text = `${name} ${fold(f.alt ?? '')}`;
+    const alt = fold(f.alt ?? '');
+    const text = `${name} ${alt}`;
     if (!words.every((w) => text.includes(w))) return;
     let score = Math.min(f.uses ?? 0, 20);
-    if (stem(name) === whole || fold(f.alt ?? '') === whole) score += 60;
-    else if (name.startsWith(whole)) score += 30;
+    if (stem(name) === whole || stem(alt) === whole) score += 60;
+    else if (starts.test(name) || starts.test(alt)) score += 35; // "papa" is potato before papaya
+    else if (name.startsWith(whole) || alt.startsWith(whole)) score += 30;
     else if (words.every((w) => new RegExp(`(^|[^a-z])${w.replace(/[^a-z0-9]/g, '.')}`).test(text))) score += 15;
     if (f.nodata) score -= 100;
     else if (isDry(f)) score -= 50; // the cooked one is what's on the plate
@@ -247,6 +255,34 @@ export function searchFoods(all: CatalogFood[], q: string, limit = 80) {
     .slice(0, limit)
     .map((x) => x.f);
 }
+
+const FILLER = new Set(['de', 'del', 'la', 'el', 'con', 'en', 'y', 'the', 'of', 'with', 'from', 'and', 'in', 'made', 'a', 'al']);
+/** When nothing matches every word: the foods that match most of them, so "fresh green grapes" still finds grapes. */
+export function closestFoods(all: CatalogFood[], q: string, limit = 8): CatalogFood[] {
+  const words = fold(q).split(/\s+/).filter((w) => w.length > 2 && !FILLER.has(w)).map(stem);
+  const hits = all
+    .filter((f) => !f.nodata)
+    .map((f, i) => {
+      const text = ` ${fold(`${f.name} ${f.alt ?? ''}`).replace(/[^a-z0-9]+/g, ' ')}`;
+      const at = words.map((w) => text.includes(` ${w}`));
+      return { f, i, n: at.filter(Boolean).length, first: at.indexOf(true) };
+    });
+  const most = Math.max(0, ...hits.map((h) => h.n));
+  if (!most) return [];
+  return hits
+    .filter((h) => h.n === most)
+    // The first word typed is usually the food itself: "empanada de carne" is an empanada.
+    .sort((a, b) => a.first - b.first || Number(isDry(a.f)) - Number(isDry(b.f)) || (b.f.uses ?? 0) - (a.f.uses ?? 0) || a.f.name.length - b.f.name.length || a.i - b.i)
+    .slice(0, limit)
+    .map((h) => h.f);
+}
+
+/** Numbers that can be real for 100 g of food. */
+export const plausible = (f: Per100) =>
+  [f.kcal, f.protein_g, f.carbs_g, f.fat_g].every((n) => Number.isFinite(n) && n >= 0) && f.kcal <= 905 && f.protein_g + f.carbs_g + f.fat_g <= 101;
+
+/** The same foods, whatever the grams: how a repeated meal is recognised. */
+export const mealKey = (items: { name: string }[]) => [...new Set(items.map((i) => fold(i.name)))].sort().join('|');
 
 /** A refreshed list without moving what's already on screen: a row must not slide away under the finger. */
 export function keepOrder(shown: CatalogFood[] | null, fresh: CatalogFood[]): CatalogFood[] {

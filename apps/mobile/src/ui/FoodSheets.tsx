@@ -3,8 +3,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { gramStep, isDry, keepOrder, searchFoods, SLOTS, slotStamp, totals, type CatalogFood, type FoodDef, type Item, type SlotKey } from '@/domain/food';
-import { catalog, deleteFood, today, type Meal } from '@/store/food';
+import { closestFoods, gramStep, isDry, keepOrder, searchFoods, SLOTS, slotStamp, totals, type CatalogFood, type FoodDef, type Item, type SlotKey } from '@/domain/food';
+import { catalog, deleteFood, quickFood, today, type Meal } from '@/store/food';
 import { refreshPantry, saveIngredient } from '@/store/recipes';
 
 import { FoodForm } from './FoodForm';
@@ -28,6 +28,29 @@ export function Busy({ label, onClose }: { label: string; onClose: () => void })
   );
 }
 
+/** Before a photo is read: an optional note about what's in it. */
+export function PhotoNoteSheet({ uri, onRead, onClose }: { uri: string; onRead: (note: string) => void; onClose: () => void }) {
+  const [note, setNote] = useState('');
+  return (
+    <Sheet onClose={onClose}>
+      <Image source={{ uri }} style={styles.preview} contentFit="cover" />
+      <TextInput
+        style={[styles.search, styles.note]}
+        value={note}
+        onChangeText={setNote}
+        placeholder="Add a note, e.g. 2 tortillas with serrano"
+        placeholderTextColor={C.faint}
+        maxLength={300}
+        multiline
+        submitBehavior="blurAndSubmit"
+        returnKeyType="done"
+        accessibilityLabel="Note about the meal"
+      />
+      <Button label="Read it" icon="creation" size="lg" style={{ marginTop: S.md }} onPress={() => onRead(note.trim())} />
+    </Sheet>
+  );
+}
+
 /** Review a meal: slot, items with grams, live totals. Used for photo guesses, templates and edits. */
 export function MealSheet({
   draft,
@@ -36,6 +59,7 @@ export function MealSheet({
   slots = SLOTS,
   onSave,
   onReread,
+  onUsual,
   onDelete,
   onClose,
 }: {
@@ -45,6 +69,7 @@ export function MealSheet({
   slots?: typeof SLOTS; // today's sensible slots; the meal's own slot is always shown
   onSave: (m: MealDraft) => void;
   onReread?: (m: MealDraft, hint: string) => void; // photo meals: read the picture again with a hint
+  onUsual?: (items: Item[]) => void; // keep it as a one-tap meal
   onDelete?: () => void;
   onClose: () => void;
 }) {
@@ -53,9 +78,11 @@ export function MealSheet({
   const [picking, setPicking] = useState<number | 'new' | null>(null);
   const [at, setAt] = useState(draft.eaten_at);
   const [timeSet, setTimeSet] = useState(!!draft.id);
-  const [hint, setHint] = useState('');
+  const photo = !!draft.photo_uri && !!onReread;
+  const [hint, setHint] = useState(photo ? (draft.note ?? '') : '');
+  const [kept, setKept] = useState(false);
   const t = totals(items);
-  const current = { ...draft, slot, eaten_at: at, items: items.filter((i) => i.grams > 0) };
+  const current = { ...draft, note: photo ? hint.trim() || null : draft.note, slot, eaten_at: at, items: items.filter((i) => i.grams > 0) };
 
   // On a past day the usual hour of that meal is the best guess, until a time is typed.
   const pickSlot = (k: SlotKey) => {
@@ -131,18 +158,19 @@ export function MealSheet({
         </View>
         <Button kind="outline" icon="plus" label="Add food" style={{ marginTop: S.md }} onPress={() => setPicking('new')} />
 
-        {draft.photo_uri && onReread ? (
+        {photo ? (
           <View style={styles.reread}>
-            <Image source={{ uri: draft.photo_uri }} style={styles.photo} contentFit="cover" />
+            <Image source={{ uri: draft.photo_uri! }} style={styles.photo} contentFit="cover" />
             <TextInput
               style={styles.hint}
               value={hint}
               onChangeText={setHint}
               placeholder="Something off? e.g. it's beef"
               placeholderTextColor={C.faint}
-              onSubmitEditing={() => onReread(current, hint.trim())}
+              maxLength={300}
+              onSubmitEditing={() => onReread!(current, hint.trim())}
             />
-            <Pressable style={styles.gBtn} onPress={() => onReread(current, hint.trim())} accessibilityLabel="Read the photo again">
+            <Pressable style={styles.gBtn} onPress={() => onReread!(current, hint.trim())} accessibilityLabel="Read the photo again">
               <Icon name="refresh" />
             </Pressable>
           </View>
@@ -156,6 +184,19 @@ export function MealSheet({
           style={{ marginTop: S.xl }}
           onPress={() => onSave(current)}
         />
+        {onUsual && current.items.length > 1 ? (
+          <Button
+            label={kept ? 'Saved as usual' : 'Save as usual'}
+            kind="text"
+            icon={kept ? 'star' : 'star-outline'}
+            disabled={kept}
+            style={{ marginTop: S.sm }}
+            onPress={() => {
+              setKept(true);
+              onUsual(current.items);
+            }}
+          />
+        ) : null}
         {onDelete ? <Button label="Delete meal" kind="text" icon="delete-outline" style={{ marginTop: S.sm }} onPress={onDelete} /> : null}
       </ScrollView>
       {picking !== null ? <FoodPicker onPick={pick} onClose={() => setPicking(null)} /> : null}
@@ -168,21 +209,43 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
   const db = useSQLiteContext();
   const [all, setAll] = useState<CatalogFood[] | null>(null);
   const [q, setQ] = useState('');
-  const [form, setForm] = useState<{ food: Partial<CatalogFood>; pick: boolean } | null>(null);
+  const [form, setForm] = useState<{ food: Partial<CatalogFood>; pick: boolean; error?: string } | null>(null);
+  const [estimating, setEstimating] = useState(false);
   const load = useCallback(() => catalog(db).then((fresh) => setAll((was) => keepOrder(was, fresh))), [db]);
   useEffect(() => {
     load();
     // Pick up what the other phone added; the cached list is already on screen.
     refreshPantry(db).then(load, () => {});
   }, [db, load]);
-  const shown = useMemo(() => searchFoods(all ?? [], q), [all, q]);
+  const found = useMemo(() => searchFoods(all ?? [], q), [all, q]);
+  const near = useMemo(() => (all && !found.length ? closestFoods(all, q) : []), [all, found, q]);
   const typed = q.trim();
+  const estimate = async () => {
+    setEstimating(true);
+    try {
+      onPick(await quickFood(db, typed));
+    } catch (e) {
+      setForm({ food: { name: typed }, pick: true, error: `${(e as Error).message.replace(/\.?$/, '.')} You can type the numbers.` });
+    } finally {
+      setEstimating(false);
+    }
+  };
 
   return (
     <Sheet onClose={onClose} tall>
       <TextInput style={styles.search} value={q} onChangeText={setQ} placeholder="Search food" placeholderTextColor={C.faint} autoFocus />
       <FlatList
-        data={shown}
+        data={found.length ? found : near}
+        ListHeaderComponent={
+          all && !found.length && typed.length > 1 ? (
+            <Pressable style={styles.pickRow} onPress={estimate} disabled={estimating} android_ripple={{ color: C.lineSoft }}>
+              <Text style={[T.bodyStrong, { flex: 1 }]} numberOfLines={1}>
+                {estimating ? 'Estimating…' : `Estimate “${typed}”`}
+              </Text>
+              <View style={styles.gBtn}>{estimating ? <ActivityIndicator color={C.accent} /> : <Icon name="creation" />}</View>
+            </Pressable>
+          ) : undefined
+        }
         keyExtractor={(f) => `${f.source}:${f.name}`}
         keyboardShouldPersistTaps="handled"
         style={{ marginTop: S.sm, flex: 1 }}
@@ -221,6 +284,7 @@ export function FoodPicker({ onPick, onClose }: { onPick: (f: FoodDef) => void; 
       {form ? (
         <FoodForm
           food={form.food}
+          error={form.error}
           onClose={() => setForm(null)}
           onSave={async (f) => {
             setForm(null);
@@ -296,5 +360,7 @@ const styles = StyleSheet.create({
   pickRow: { flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 60, paddingHorizontal: S.sm, borderBottomWidth: 1, borderBottomColor: C.lineSoft },
   reread: { flexDirection: 'row', alignItems: 'center', gap: S.sm, marginTop: S.md, borderRadius: R.md, backgroundColor: C.surface2, overflow: 'hidden' },
   photo: { width: 64, height: 56 },
+  preview: { width: '100%', height: 220, borderRadius: R.md, backgroundColor: C.surface2 },
+  note: { marginTop: S.md, paddingVertical: S.md, maxHeight: 120 },
   hint: { flex: 1, minHeight: 56, color: C.text, fontSize: 15 },
 });

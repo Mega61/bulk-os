@@ -1,0 +1,316 @@
+# name | other names it's searched by | usual portion g | start of the USDA SR Legacy description
+# -- fruit
+Mandarin | mandarina tangerine | 100 | Tangerines, (mandarin oranges), raw
+Guava | guayaba | 100 | Guavas, common, raw
+Kiwi | kiwi verde | 75 | Kiwifruit, green, raw
+Pear | pera | 170 | Pears, raw
+Peach | durazno melocoton | 150 | Peaches, yellow, raw
+Plum | ciruela | 70 | Plums, raw
+Prunes | ciruelas pasas | 40 | Plums, dried (prunes), uncooked
+Raisins | uvas pasas pasitas | 30 | Raisins, dark, seedless
+Dates | datiles | 25 | Dates, medjool
+Fig | higo breva | 50 | Figs, raw
+Cherries | cerezas | 100 | Cherries, sweet, raw
+Raspberries | frambuesas | 100 | Raspberries, raw
+Blackberries | moras mora | 100 | Blackberries, raw
+Melon (cantaloupe) | melon | 150 | Melons, cantaloupe, raw
+Honeydew melon | melon verde | 150 | Melons, honeydew, raw
+Grapefruit | toronja pomelo | 150 | Grapefruit, raw, pink and red, all areas
+Lemon | limon amarillo | 60 | Lemons, raw, without peel
+Lime | limon tahiti verde | 60 | Limes, raw
+Passion fruit | maracuya granadilla gulupa | 60 | Passion-fruit, (granadilla), purple, raw
+Soursop | guanabana | 150 | Soursop, raw
+Cherimoya | chirimoya | 150 | Cherimoya, raw
+Tamarind | tamarindo | 30 | Tamarinds, raw
+Cape gooseberry | uchuva uchuvas physalis | 80 | Groundcherries, (cape-gooseberries or poha), raw
+Star fruit | carambola carambolo | 100 | Carambola, (starfruit), raw
+Dried cranberries | arandanos secos deshidratados | 30 | Cranberries, dried, sweetened
+Dried apricots | albaricoque orejones | 30 | Apricots, dried, sulfured, uncooked
+Coconut (fresh) | coco | 40 | Nuts, coconut meat, raw
+Pomegranate | granada | 100 | Pomegranates, raw
+Fruit salad | ensalada de frutas coctel | 200 | Fruit salad, (peach and pear and apricot and pineapple and cherry), canned, juice pack
+Applesauce | compota de manzana pure | 100 | Applesauce, canned, unsweetened, without added ascorbic acid
+# -- vegetables
+Lettuce | lechuga | 50 | Lettuce, green leaf, raw
+Spinach | espinaca espinacas | 50 | Spinach, raw
+Cucumber | pepino cohombro | 100 | Cucumber, with peel, raw
+Carrot | zanahoria cruda | 80 | Carrots, raw
+Carrot (cooked) | zanahoria cocida | 80 | Carrots, cooked, boiled, drained, without salt
+Red pepper | pimenton rojo pimiento bell | 80 | Peppers, sweet, red, raw
+Green pepper | pimenton verde pimiento bell | 80 | Peppers, sweet, green, raw
+Zucchini (cooked) | calabacin zuquini | 120 | Squash, summer, zucchini, includes skin, cooked, boiled, drained, without salt
+Eggplant (cooked) | berenjena | 100 | Eggplant, cooked, boiled, drained, without salt
+Cauliflower (cooked) | coliflor | 100 | Cauliflower, cooked, boiled, drained, without salt
+Cabbage | repollo col | 80 | Cabbage, raw
+Coleslaw | ensalada de repollo | 100 | Fast foods, coleslaw
+Asparagus (cooked) | esparragos | 100 | Asparagus, cooked, boiled, drained
+Green beans (cooked) | habichuela habichuelas judias verdes | 100 | Beans, snap, green, cooked, boiled, drained, without salt
+Green peas (cooked) | arveja arvejas guisantes | 80 | Peas, green, cooked, boiled, drained, without salt
+Beetroot (cooked) | remolacha | 100 | Beets, cooked, boiled, drained
+Pumpkin (cooked) | ahuyama auyama calabaza zapallo | 120 | Pumpkin, cooked, boiled, drained, without salt
+Celery | apio | 60 | Celery, raw
+Garlic | ajo | 5 | Garlic, raw
+Cilantro | culantro | 5 | Coriander (cilantro) leaves, raw
+Kale | col rizada | 50 | Kale, raw
+Radish | rabano | 40 | Radishes, raw
+Olives | aceitunas verdes | 25 | Olives, pickled, canned or bottled, green
+Black olives | aceitunas negras | 25 | Olives, ripe, canned (small-extra large)
+Pickles | pepinillos encurtidos | 30 | Pickles, cucumber, dill or kosher dill
+Sun-dried tomatoes | tomates secos | 15 | Tomatoes, sun-dried
+Hearts of palm | palmitos | 60 | Hearts of palm, canned
+Seaweed | alga nori wakame | 10 | Seaweed, wakame, raw
+# -- potatoes, roots, corn
+Sweet potato (baked) | batata camote boniato | 150 | Sweet potato, cooked, baked in skin, flesh, without salt
+Mashed potatoes | pure de papa | 200 | Potatoes, mashed, home-prepared, whole milk and butter added
+Hash browns | papa rallada frita | 100 | Potatoes, hash brown, home-prepared
+Yam (cooked) | name | 120 | Yam, cooked, boiled, drained, or baked, without salt
+Taro (cooked) | malanga ocumo | 120 | Taro, cooked, without salt
+Green plantain (boiled) | platano verde cocido guineo | 120 | Plantains, green, boiled
+Popcorn | crispetas palomitas maiz pira | 30 | Snacks, popcorn, oil-popped, microwave, regular flavor
+Popcorn (air-popped) | crispetas sin aceite palomitas | 25 | Snacks, popcorn, air-popped
+# -- grains and bread
+Quinoa (cooked) | quinua | 150 | Quinoa, cooked
+Oatmeal (cooked, water) | avena cocida en agua | 250 | Cereals, oats, regular and quick and instant, unenriched, cooked with water
+Couscous (cooked) | cuscus | 150 | Couscous, cooked
+Bulgur (cooked) | trigo | 150 | Bulgur, cooked
+Barley (cooked) | cebada perlada | 150 | Barley, pearled, cooked
+Whole wheat pasta (cooked) | pasta integral cocida espagueti | 180 | Pasta, whole-wheat, cooked
+Egg noodles (cooked) | fideos tallarines | 160 | Noodles, egg, enriched, cooked
+Rice noodles (cooked) | fideos de arroz | 160 | Rice noodles, cooked
+Instant ramen (dry) | sopa instantanea fideos maruchan | 85 | Soup, ramen noodle, any flavor, dry
+Bagel | pan bagel | 100 | Bagels, plain, enriched, with calcium propionate (includes onion, poppy, sesame)
+Croissant | cruasan | 60 | Croissants, butter
+Baguette | pan frances | 60 | Bread, french or vienna (includes sourdough)
+Pita bread | pan pita arabe | 60 | Bread, pita, white, enriched
+Naan | pan indio | 90 | Bread, naan, plain, commercially prepared, refrigerated
+Hamburger bun | pan de hamburguesa perro | 50 | Rolls, hamburger or hotdog, plain
+Rye bread | pan de centeno | 32 | Bread, rye
+Multigrain bread | pan multigrano cereales | 30 | Bread, multi-grain
+Corn tortilla | tortilla de maiz | 30 | Tortillas, ready-to-bake or -fry, corn
+French toast | tostadas francesas | 100 | French toast, prepared from recipe, made with low fat (2%) milk
+Pancakes | pancake panqueques | 110 | Pancakes, plain, prepared from recipe
+Waffles | waffle | 75 | Waffles, plain, frozen, ready -to-heat, toasted
+Corn flakes | cereal hojuelas de maiz zucaritas | 30 | Cereals ready-to-eat, RALSTON Corn Flakes
+Saltine crackers | galletas saladas saltin de soda | 24 | Crackers, saltines (includes oyster, soda, soup)
+Rice cakes | tortitas galletas de arroz inflado | 18 | Snacks, rice cakes, brown rice, plain
+Tortilla chips | nachos totopos doritos | 40 | Snacks, tortilla chips, plain, white corn, salted
+Potato chips | papas de paquete margarita chips | 30 | Snacks, potato chips, plain, salted
+Pretzels | pretzel | 30 | Snacks, pretzels, hard, plain, salted
+Wheat flour | harina de trigo | 30 | Wheat flour, white, all-purpose, unenriched
+# -- legumes and soy
+Black beans (cooked) | frijoles negros caraotas | 150 | Beans, black, mature seeds, cooked, boiled, without salt
+White beans (cooked) | frijol blanco alubias | 150 | Beans, white, mature seeds, cooked, boiled, without salt
+Refried beans | frijoles refritos | 120 | Refried beans, canned, traditional style
+Baked beans | frijoles dulces en salsa | 120 | Beans, baked, canned, plain or vegetarian
+Hummus | pure de garbanzo | 40 | Hummus, commercial
+Edamame | soya soja verde | 100 | Edamame, frozen, prepared
+Tofu | queso de soya soja | 100 | Tofu, raw, firm, prepared with calcium sulfate
+Falafel | croqueta de garbanzo | 80 | Falafel, home-prepared
+Soy milk | leche de soya soja | 250 | Soymilk, original and vanilla, unfortified
+# -- meat and poultry
+Ground beef, lean (cooked) | carne molida magra | 130 | Beef, ground, 90% lean meat / 10% fat, patty, cooked, broiled
+Ground turkey (cooked) | pavo molido | 130 | Turkey, Ground, cooked
+Turkey breast (cooked) | pechuga de pavo asada | 130 | Turkey, whole, breast, meat only, cooked, roasted
+Turkey ham slices | jamon de pavo tajadas | 40 | Turkey breast, sliced, prepackaged
+Chicken wings | alitas de pollo alas | 120 | Chicken, broilers or fryers, wing, meat and skin, cooked, roasted
+Chicken drumstick | pierna de pollo pernil | 100 | Chicken, broilers or fryers, drumstick, meat and skin, cooked, roasted
+Fried chicken | pollo frito broaster apanado kfc | 150 | Chicken, broilers or fryers, breast, meat and skin, cooked, fried, batter
+Roast chicken with skin | pollo asado con piel | 180 | Chicken, broilers or fryers, meat and skin, cooked, roasted
+Chicken nuggets | nuggets de pollo | 100 | Fast foods, chicken tenders
+Chicken liver (cooked) | higado de pollo | 100 | Chicken, liver, all classes, cooked, simmered
+Beef liver (cooked) | higado de res encebollado | 120 | Beef, variety meats and by-products, liver, cooked, pan-fried
+Beef tongue (cooked) | lengua en salsa | 120 | Beef, variety meats and by-products, tongue, cooked, simmered
+Beef ribs (cooked) | costilla de res | 150 | Beef, rib, shortribs, separable lean and fat, choice, cooked, braised
+Pork ribs (cooked) | costilla de cerdo bbq | 150 | Pork, fresh, spareribs, separable lean and fat, cooked, braised
+Pork chop (cooked) | chuleta de cerdo | 140 | Pork, fresh, loin, center loin (chops), bone-in, separable lean and fat, cooked, broiled
+Pork tenderloin (cooked) | solomito lomo fino de cerdo | 130 | Pork, fresh, loin, tenderloin, separable lean and fat, cooked, roasted
+Lamb (cooked) | cordero ovejo | 130 | Lamb, leg, whole (shank and sirloin), separable lean and fat, trimmed to 1/4" fat, choice, cooked, roasted
+Salami | salchichon | 30 | Salami, cooked, beef
+Pepperoni | peperoni | 25 | Pepperoni, beef and pork, sliced
+Mortadella | mortadela | 30 | Mortadella, beef, pork
+Beef jerky | carne seca cecina | 30 | Snacks, beef jerky, chopped and formed
+Blood sausage | morcilla | 80 | Blood sausage
+# -- fish
+Tuna (canned, oil) | atun en aceite | 100 | Fish, tuna, light, canned in oil, drained solids
+Fresh tuna (cooked) | atun fresco lomo | 130 | Fish, tuna, yellowfin, fresh, cooked, dry heat
+Sardines (canned) | sardinas en lata | 90 | Fish, sardine, Atlantic, canned in oil, drained solids with bone
+Trout (cooked) | trucha | 150 | Fish, trout, rainbow, farmed, cooked, dry heat
+Smoked salmon | salmon ahumado | 50 | Fish, salmon, chinook, smoked
+Cod (cooked) | bacalao | 150 | Fish, cod, Atlantic, cooked, dry heat
+Squid (fried) | calamares apanados fritos | 100 | Mollusks, squid, mixed species, cooked, fried
+Octopus (cooked) | pulpo | 100 | Mollusks, octopus, common, cooked, moist heat
+Crab (cooked) | cangrejo jaiba | 100 | Crustaceans, crab, blue, cooked, moist heat
+Surimi | palmitos de cangrejo kanikama | 60 | Fish, surimi
+Fish fingers | deditos de pescado | 100 | Fish, fish sticks, frozen, prepared
+# -- eggs and dairy
+Boiled egg | huevo cocido duro | 50 | Egg, whole, cooked, hard-boiled
+Egg yolk | yema de huevo | 17 | Egg, yolk, raw, fresh
+Quail egg | huevo de codorniz | 9 | Egg, quail, whole, fresh, raw
+Omelette | omelet tortilla de huevo | 120 | Egg, whole, cooked, omelet
+Low-fat milk | leche semidescremada | 250 | Milk, reduced fat, fluid, 2% milkfat, without added vitamin A and vitamin D
+Skim milk | leche descremada | 250 | Milk, nonfat, fluid, without added vitamin A and vitamin D (fat free or skim)
+Chocolate milk | leche achocolatada milo | 250 | Milk, chocolate, fluid, commercial, whole, with added vitamin A and vitamin D
+Milk powder | leche en polvo | 25 | Milk, dry, whole, without added vitamin D
+Condensed milk | leche condensada lechera | 20 | Milk, canned, condensed, sweetened
+Evaporated milk | leche evaporada | 30 | Milk, canned, evaporated, with added vitamin A
+Almond milk | leche de almendras | 250 | Beverages, almond milk, unsweetened, shelf stable
+Coconut milk | leche de coco | 60 | Nuts, coconut milk, canned (liquid expressed from grated meat and water)
+Kefir | leche fermentada | 200 | Kefir, lowfat, plain, LIFEWAY
+Plain yogurt | yogur natural sin azucar | 170 | Yogurt, plain, whole milk
+Greek yogurt, 0% fat | yogur griego descremado sin grasa | 170 | Yogurt, Greek, plain, nonfat
+Greek yogurt with fruit | yogur griego fresa frutas | 150 | Yogurt, Greek, strawberry, nonfat
+Cottage cheese | queso cottage requeson | 100 | Cheese, cottage, creamed, large or small curd
+Ricotta | requeson | 60 | Cheese, ricotta, whole milk
+Feta | queso feta | 30 | Cheese, feta
+Cheddar | queso cheddar | 25 | Cheese, cheddar
+Gouda | queso gouda holandes | 25 | Cheese, gouda
+Swiss cheese | queso suizo gruyere emmental | 25 | Cheese, swiss
+Goat cheese | queso de cabra | 30 | Cheese, goat, soft type
+Brie | queso brie camembert | 30 | Cheese, brie
+Blue cheese | queso azul | 25 | Cheese, blue
+Provolone | queso provolone | 25 | Cheese, provolone
+Processed cheese slice | queso americano tajada fundido | 20 | Cheese, pasteurized process, American, fortified with vitamin D
+Whipped cream | crema chantilly | 15 | Cream, whipped, cream topping, pressurized
+Sour cream | crema agria suero costeno | 30 | Cream, sour, cultured
+Dulce de leche | arequipe | 20 | Dulce de Leche
+# -- nuts and seeds
+Almonds | almendras | 30 | Nuts, almonds
+Walnuts | nueces de nogal | 30 | Nuts, walnuts, english
+Cashews | maranon anacardos merey | 30 | Nuts, cashew nuts, dry roasted, without salt added
+Pistachios | pistachos | 30 | Nuts, pistachio nuts, dry roasted, without salt added
+Hazelnuts | avellanas | 30 | Nuts, hazelnuts or filberts
+Pecans | nuez pecana | 30 | Nuts, pecans
+Macadamias | macadamia | 30 | Nuts, macadamia nuts, raw
+Brazil nuts | nuez del brasil | 15 | Nuts, brazilnuts, dried, unblanched
+Sunflower seeds | semillas de girasol pipas | 20 | Seeds, sunflower seed kernels, dried
+Pumpkin seeds | semillas de calabaza ahuyama | 20 | Seeds, pumpkin and squash seed kernels, dried
+Flax seeds | linaza semillas de lino | 10 | Seeds, flaxseed
+Sesame seeds | ajonjoli sesamo | 10 | Seeds, sesame seeds, whole, dried
+Almond butter | mantequilla crema de almendras | 20 | Nuts, almond butter, plain, without salt added
+Tahini | pasta de ajonjoli | 15 | Seeds, sesame butter, tahini, from roasted and toasted kernels
+Trail mix | mezcla de frutos secos con chocolate | 40 | Snacks, trail mix, regular, with chocolate chips
+# -- fats, sauces, spreads
+Olive oil | aceite de oliva | 10 | Oil, olive, salad or cooking
+Coconut oil | aceite de coco | 10 | Oil, coconut
+Margarine | margarina | 10 | Margarine, regular, 80% fat, composite, stick, with salt
+Mustard | mostaza | 10 | Mustard, prepared, yellow
+Soy sauce | salsa de soya soja | 10 | Soy sauce made from soy and wheat (shoyu)
+Tomato sauce | salsa napolitana pasta tomate | 100 | Sauce, pasta, spaghetti/marinara, ready-to-serve
+Pesto | salsa pesto | 30 | Sauce, pesto, ready-to-serve, refrigerated
+Guacamole | dip de aguacate | 50 | HAND 155 2 8.5 14.2
+Ranch dressing | aderezo ranch salsa | 20 | Salad dressing, ranch dressing, regular
+Caesar dressing | aderezo cesar | 20 | Salad dressing, caesar dressing, regular
+Balsamic vinegar | vinagre balsamico | 10 | Vinegar, balsamic
+Hot sauce | aji picante salsa | 5 | Sauce, ready-to-serve, pepper, TABASCO
+Jam | mermelada | 20 | Jams and preserves
+Hazelnut spread | nutella crema de avellanas | 20 | Chocolate-flavored hazelnut spread
+Maple syrup | sirope miel de maple arce | 20 | Syrups, maple
+# -- sweets and snacks
+Milk chocolate | chocolate de leche chocolatina jet | 20 | Candies, milk chocolate
+White chocolate | chocolate blanco | 20 | Candies, white chocolate
+Gummies | gomitas gomas trululu | 30 | Candies, gumdrops, starch jelly pieces
+Marshmallows | masmelos malvaviscos | 20 | Candies, marshmallows
+Chocolate chip cookies | galletas chispas de chocolate | 30 | Cookies, chocolate chip, commercially prepared, regular, higher fat, enriched
+Oatmeal cookies | galletas de avena | 30 | Cookies, oatmeal, commercially prepared, regular
+Sandwich cookies | galletas oreo festival rellenas crema | 30 | Cookies, chocolate sandwich, with creme filling, regular
+Brownie | brownies | 60 | Cookies, brownies, commercially prepared
+Donut | dona rosquilla | 60 | Doughnuts, yeast-leavened, glazed, enriched (includes honey buns)
+Muffin | ponque muffin arandanos | 80 | Muffins, blueberry, commercially prepared
+Cheesecake | torta de queso | 110 | Cake, cheesecake, commercially prepared
+Chocolate cake | torta de chocolate ponque | 100 | Cake, chocolate, commercially prepared with chocolate frosting, in-store bakery
+Sponge cake | torta bizcocho ponque | 80 | Cake, sponge, commercially prepared
+Carrot cake | torta de zanahoria | 100 | HAND 390 4 48 20.5
+Apple pie | pie de manzana | 120 | Pie, apple, commercially prepared, enriched flour
+Flan | flan de caramelo | 120 | Desserts, flan, caramel custard, prepared-from-recipe
+Gelatin | gelatina | 120 | Gelatin desserts, dry mix, prepared with water
+Rice pudding | arroz con leche | 150 | Puddings, rice, ready-to-eat
+Cereal bar | barra de cereal granola | 25 | Snacks, granola bars, soft, uncoated, plain
+Protein bar | barra de proteina | 60 | HAND 350 33 38 10
+# -- drinks
+Mandarin juice | jugo de mandarina tangerine pulpa natural | 250 | Tangerine juice, raw
+Apple juice | jugo de manzana | 250 | Apple juice, canned or bottled, unsweetened, without added ascorbic acid
+Grape juice | jugo de uva | 250 | Grape juice, canned or bottled, unsweetened, without added ascorbic acid
+Grapefruit juice | jugo de toronja pomelo | 250 | Grapefruit juice, white, raw
+Pineapple juice | jugo de pina | 250 | Pineapple juice, canned or bottled, unsweetened, without added ascorbic acid
+Passion fruit juice (undiluted) | jugo de maracuya concentrado puro | 60 | Passion-fruit juice, yellow, raw
+Tomato juice | jugo de tomate | 250 | Tomato juice, canned, with salt added
+Lemonade | limonada natural con azucar | 300 | HAND 40 0.1 10.5 0
+Mango nectar | jugo nectar hit de mango caja | 250 | Mango nectar, canned
+Peach nectar | jugo nectar de durazno caja | 250 | Peach nectar, canned, with added ascorbic acid
+Guava nectar | jugo nectar de guayaba | 250 | Guava nectar, canned, with added ascorbic acid
+Coconut water | agua de coco | 250 | Nuts, coconut water (liquid from coconuts)
+Diet soda | gaseosa light zero coca cola | 350 | Beverages, carbonated, low calorie, cola or pepper-type, with aspartame, contains caffeine
+Energy drink | bebida energizante red bull monster vive 100 | 250 | Beverages, Energy drink, RED BULL
+Sports drink | gatorade bebida hidratante isotonica | 500 | HAND 26 0 6.4 0
+Tea | te aromatica infusion | 250 | Beverages, tea, black, brewed, prepared with tap water
+Iced tea with sugar | te helado frio mr tea | 400 | Beverages, tea, black, ready-to-drink, lemon, sweetened
+Red wine | vino tinto | 150 | Alcoholic beverage, wine, table, red
+White wine | vino blanco | 150 | Alcoholic beverage, wine, table, white
+Spirits | ron vodka whisky tequila aguardiente licor | 45 | Alcoholic beverage, distilled, all (gin, rum, vodka, whiskey) 80 proof
+Light beer | cerveza light ligera | 330 | Alcoholic beverage, beer, light
+# -- meals
+Hot dog | perro caliente | 150 | HAND 260 10 24 13.5
+Cheeseburger | hamburguesa con queso | 200 | Fast foods, cheeseburger; single, regular patty; plain
+Pepperoni pizza | pizza de pepperoni | 120 | Pizza, pepperoni topping, regular crust, frozen, cooked
+Burrito | burrito de carne frijol | 250 | Fast foods, burrito, with beans, cheese, and beef
+Taco | tacos de carne | 100 | Fast foods, taco with beef, cheese and lettuce, hard shell
+Lasagna | lasana lasagna de carne | 250 | Lasagna with meat sauce, frozen, prepared
+Mac and cheese | macarrones con queso | 200 | Macaroni and Cheese, canned entree
+Spaghetti bolognese | espagueti a la bolonesa pasta con carne | 300 | Spaghetti with meat sauce, frozen entree
+Sushi roll | sushi maki rollo | 180 | HAND 150 5.5 25 3
+Fried rice | arroz chino frito | 250 | Restaurant, Chinese, fried rice, without meat
+Chicken soup | sopa de pollo con fideos caldo | 300 | Soup, chicken noodle, canned, prepared with equal volume water
+Tomato soup | crema sopa de tomate | 300 | Soup, tomato, canned, prepared with equal volume water, commercial
+Mushroom soup | crema de champinones | 300 | Soup, cream of mushroom, canned, prepared with equal volume low fat (2%) milk
+Potato salad | ensalada de papa rusa | 150 | Potato salad, home-prepared
+Caesar salad with chicken | ensalada cesar con pollo | 250 | HAND 130 11 5 7.5
+# -- Colombian food (typical recipes, not from USDA)
+Bandeja paisa | bandeja | 700 | HAND 200 9.5 17 10.5
+Frijolada | frijoles con garra antioquenos sopa | 300 | HAND 135 7.5 17 4
+Lentil stew | lentejas guisadas sopa | 250 | HAND 105 6.5 15 2
+Mondongo | sopa de callo | 400 | HAND 75 6.5 6 2.8
+Changua | caldo de huevo leche | 350 | HAND 60 4.3 3.5 3
+Caldo de costilla | sopa caldo | 400 | HAND 60 4.5 4.5 2.6
+Tamal | tamal tolimense santandereano | 350 | HAND 185 8 19 8.5
+Lechona | lechona tolimense | 250 | HAND 250 13 19 13.5
+Arroz atollado | arroz de cerdo valluno | 350 | HAND 165 8.5 19 6
+Coconut rice | arroz con coco | 150 | HAND 190 2.8 32 5.5
+Sobrebarriga (cooked) | sobrebarriga en salsa carne | 150 | HAND 230 26 2 13
+Shredded beef in sauce | carne desmechada ropa vieja | 130 | HAND 185 23 3 9
+Arepa de choclo | chocolo arepa dulce de maiz tierno | 110 | HAND 225 5 38 6
+Arepa de huevo | arepa e huevo costena | 130 | HAND 275 8 28 14.5
+Arepa de yuca | arepa yuca queso | 100 | HAND 255 6 40 8
+Almojábana | almojabana | 60 | HAND 310 10 37 13.5
+Pan de yuca | pandeyuca | 50 | HAND 340 9 42 15
+Pan de queso | palito de queso pan con queso | 70 | HAND 340 10 38 16.5
+Pastel de pollo | hojaldre pastel gloria | 110 | HAND 330 9 30 19
+Carimañola | caribanola yuca rellena | 90 | HAND 250 7 29 12
+Marranita | aborrajado platano relleno chicharron | 120 | HAND 290 6 33 15
+Papa rellena | papa con carne huevo | 180 | HAND 175 6.5 19 8
+Salchipapa | salchipapas | 300 | HAND 275 6.5 26 16
+Quesadilla | quesadilla de queso | 150 | HAND 295 12.5 27 15
+Hogao | guiso sofrito tomate cebolla | 30 | HAND 85 1.2 6.5 6
+Suero costeño | suero atollabuey | 30 | HAND 130 3.5 4 11.3
+Chocoramo | ponque ramo cubierto chocolate | 65 | HAND 430 5 56 21
+Natilla | natilla navidad | 100 | HAND 150 3 27 3.5
+Obleas with arequipe | oblea | 50 | HAND 340 5.5 63 7.5
+Milhoja | milhojas hojaldre crema | 120 | HAND 330 4.5 40 17
+Tres leches cake | torta tres leches | 130 | HAND 255 6 35 10
+Tajadas de plátano verde | platanitos chips de platano | 30 | HAND 510 2.3 61 29
+Agua de panela | aguapanela | 250 | HAND 32 0 8 0
+Avena drink | avena alpina bebida cubana | 250 | HAND 80 2.7 13.5 1.8
+Malta | pony malta | 330 | HAND 46 0.4 11 0
+Kumis | leche cultivada | 200 | HAND 82 3 11.5 2.7
+Salpicón | salpicon de frutas | 300 | HAND 55 0.5 13.5 0.1
+Cholado | raspado con fruta leche condensada | 400 | HAND 90 1 19.5 1.1
+Lulo juice with sugar | jugo de lulo lulada | 300 | HAND 42 0.3 10.3 0.1
+Fruit juice in water | jugo natural en agua pulpa de fruta mora mango guanabana lulo maracuya | 300 | HAND 38 0.3 9.3 0.1
+Lulo | naranjilla | 100 | HAND 30 0.7 6.5 0.1
+Tree tomato | tomate de arbol tamarillo | 100 | HAND 40 1.8 7.5 0.4
+Pitahaya | pitaya dragon fruit fruta del dragon | 150 | HAND 55 0.8 13 0.4
+Granadilla | granadilla dulce | 80 | HAND 75 2.2 16 0.6
+Zapote | sapote mamey | 150 | HAND 85 1.2 21 0.3
+Curuba | tumbo jugo | 100 | HAND 36 1 8 0.3
+Feijoa | guayaba feijoa | 80 | Feijoa, raw
+Guatila | cidra papa chayote | 120 | Chayote, fruit, cooked, boiled, drained, without salt
+Arracacha (cooked) | arracacha apio criollo | 120 | HAND 100 0.9 24 0.2

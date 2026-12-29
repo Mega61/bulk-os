@@ -9,9 +9,10 @@ import { loadTargets, type Targets } from '@/store/api';
 import { analyzePhoto, deleteMeal, localStamp, mealsOn, saveMeal, today, trainingToday, type Meal } from '@/store/food';
 import { loadRecipes, openBatch, pantry, refreshPantry, saveIngredient, servingItem, type Recipe } from '@/store/recipes';
 import { syncAll } from '@/store/sync';
+import { declineUsual, saveUsual, usualIdea } from '@/store/usuals';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
 import { FoodForm } from '@/ui/FoodForm';
-import { ApplyLabelSheet, Busy, MealSheet, type MealDraft } from '@/ui/FoodSheets';
+import { ApplyLabelSheet, Busy, MealSheet, PhotoNoteSheet, type MealDraft } from '@/ui/FoodSheets';
 import { Button, Icon, ProgressBar } from '@/ui/kit';
 import { CookSheet, RecipeEditor, RecipesSheet } from '@/ui/RecipeSheets';
 import { pickPhoto, snap } from '@/ui/snap';
@@ -22,6 +23,7 @@ const sentence = (e: unknown) => (e as Error).message.replace(/\.?$/, '.');
 
 type Flow =
   | { kind: 'busy'; label: string }
+  | { kind: 'note'; draft: MealDraft; undated: boolean }
   | { kind: 'meal'; draft: MealDraft; error?: string; undated?: boolean; rev?: number }
   | { kind: 'label'; guess: Partial<FoodDef>; error?: string }
   | { kind: 'recipes' }
@@ -39,6 +41,7 @@ export default function Food() {
   const [meals, setMeals] = useState<Meal[]>([]);
   const [flow, setFlow] = useState<Flow>(null);
   const [training, setTraining] = useState<TrainingDay>({ trained: false });
+  const [idea, setIdea] = useState<{ items: Item[]; times: number } | null>(null);
   const [day, setDay] = useState(today());
   const isToday = day === today();
   const daySlots = slotsFor(training);
@@ -53,6 +56,7 @@ export default function Food() {
   const reload = useCallback(async () => {
     setMeals(await mealsOn(db, day));
     setTraining(await trainingToday(db, day));
+    setIdea(await usualIdea(db));
   }, [db, day]);
 
   useFocusEffect(
@@ -120,7 +124,8 @@ export default function Food() {
   };
 
   /** Read a plate photo into a draft. Your own foods win over the model's generic numbers; its grams stay. */
-  const readPlate = async (base: MealDraft, hint = '', undated = false) => {
+  const readPlate = async (from: MealDraft, hint = '', undated = false) => {
+    const base = { ...from, note: hint || null };
     const mine = ++reading.current;
     setFlow({ kind: 'busy', label: 'Reading your plate…' });
     try {
@@ -143,14 +148,14 @@ export default function Food() {
   const photoMeal = async (from: 'camera' | 'gallery') => {
     if (from === 'camera') {
       const uri = await snap('meals');
-      if (uri) await readPlate(draft({ source: 'photo', photo_uri: uri }));
+      if (uri) setFlow({ kind: 'note', draft: draft({ source: 'photo', photo_uri: uri }), undated: false });
       return;
     }
     const shot = await pickPhoto('meals');
     if (!shot) return;
     const taken = shot.takenAt;
     const when = taken ? { eaten_at: localStamp(taken), slot: guessSlot(taken, await trainingToday(db, localStamp(taken).slice(0, 10))) } : {};
-    await readPlate(draft({ source: 'photo', photo_uri: shot.uri, ...when }), '', !taken);
+    setFlow({ kind: 'note', draft: draft({ source: 'photo', photo_uri: shot.uri, ...when }), undated: !taken });
   };
 
   const plate = (f: FoodDef, note: string) =>
@@ -216,6 +221,35 @@ export default function Food() {
         </View>
         <Button label="Recipes" kind="outline" icon="chef-hat" style={{ marginTop: S.sm }} onPress={() => setFlow({ kind: 'recipes' })} />
 
+        {idea ? (
+          <View style={styles.idea}>
+            <View style={{ flex: 1 }}>
+              <Text style={T.bodyStrong} numberOfLines={1}>
+                {idea.items.map((i) => i.name).join(', ')}
+              </Text>
+              <Text style={T.caption}>Logged {idea.times} times</Text>
+            </View>
+            <Button
+              label="Save as usual"
+              kind="tonal"
+              onPress={async () => {
+                await saveUsual(db, idea.items);
+                setIdea(await usualIdea(db));
+                sync();
+              }}
+            />
+            <Pressable
+              style={styles.close}
+              accessibilityLabel="Not a usual"
+              onPress={async () => {
+                await declineUsual(db, idea.items);
+                setIdea(await usualIdea(db));
+              }}>
+              <Icon name="close" color={C.muted} size={20} />
+            </Pressable>
+          </View>
+        ) : null}
+
         <View style={{ gap: S.sm, marginTop: S.xl }}>
           {meals.map((m) => {
             const mt = totals(m.items);
@@ -246,6 +280,9 @@ export default function Food() {
       </ScrollView>
 
       {flow?.kind === 'busy' ? <Busy label={flow.label} onClose={close} /> : null}
+      {flow?.kind === 'note' ? (
+        <PhotoNoteSheet uri={flow.draft.photo_uri!} onRead={(note) => readPlate(flow.draft, note, flow.undated)} onClose={() => setFlow(null)} />
+      ) : null}
       {flow?.kind === 'meal' ? (
         <MealSheet
           key={`${flow.draft.id ?? flow.draft.eaten_at}:${flow.rev ?? 0}`}
@@ -253,6 +290,15 @@ export default function Food() {
           error={flow.error}
           undated={flow.undated}
           onReread={(d, hint) => readPlate(d, hint)}
+          onUsual={
+            flow.draft.id
+              ? async (items) => {
+                  await saveUsual(db, items);
+                  setIdea(await usualIdea(db));
+                  sync();
+                }
+              : undefined
+          }
           slots={daySlots}
           onSave={save}
           onClose={() => setFlow(null)}
@@ -331,6 +377,8 @@ const styles = StyleSheet.create({
   barHead: { flexDirection: 'row', alignItems: 'baseline', marginBottom: S.sm },
   actions: { flexDirection: 'row', gap: S.sm, marginTop: S.sm },
   mealRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, minHeight: 64, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: C.surface },
+  idea: { flexDirection: 'row', alignItems: 'center', gap: S.sm, minHeight: 64, marginTop: S.lg, paddingLeft: S.md, borderRadius: R.md, borderWidth: 1, borderColor: C.lineSoft },
+  close: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   num: { fontFamily: F.display, fontSize: 18, color: C.text, fontVariant: ['tabular-nums'] },
   empty: { flexDirection: 'row', gap: S.md, alignItems: 'center', padding: S.md, borderRadius: R.md, borderWidth: 1, borderColor: C.lineSoft },
 });

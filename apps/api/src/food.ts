@@ -121,12 +121,15 @@ const MealItem = z.object({
   carbs_g: z.number(),
   fat_g: z.number(),
 });
+const Usual = z.object({ id: z.string(), name: z.string(), items: z.array(MealItem.omit({ meal_id: true })), created_at: z.string() });
 const FoodSync = z.object({
   foods: z.array(z.unknown()),
   meals: z.array(z.unknown()),
   items: z.array(z.unknown()),
   deleted_meals: z.array(z.string()).default([]),
   deleted_foods: z.array(z.string()).default([]), // client ids
+  usuals: z.array(z.unknown()).default([]),
+  deleted_usuals: z.array(z.string()).default([]),
 });
 
 export function foodRoutes(app: Hono<AppEnv>) {
@@ -151,7 +154,9 @@ export function foodRoutes(app: Hono<AppEnv>) {
       ? `\nThe user's own foods (scanned packages and home recipes):\n${pantry.map((p) => `- ${p}`).join('\n')}\n` +
         'If an item on the plate is one of these (same kind of food, e.g. chopped sausage vs a sausage package, chia pudding vs a chia pudding recipe), set "match" to that exact name. Otherwise set "match" to an empty string.'
       : '';
-    const extra = (hint ? `\nThe user says: "${hint}".` : '') + (kind === 'meal' ? own : '');
+    const extra = (hint
+        ? `\nThe person who ate it says: ${JSON.stringify(hint)}. Trust this over the photo for what each food is and how much there was, and list foods they name even if they are hard to see.`
+        : '') + (kind === 'meal' ? own : '');
     const mime = file.type.startsWith('image/') ? file.type : 'image/jpeg';
     try {
       if (kind === 'label') return c.json(LabelOut.parse(await gemini({ data: buf, mime }, LABEL_PROMPT + extra, LABEL_SCHEMA)));
@@ -173,6 +178,7 @@ export function foodRoutes(app: Hono<AppEnv>) {
       foods: validRows(Food, raw.foods, failed, 'food'),
       meals: validRows(Meal, raw.meals, failed, 'meal'),
       items: validRows(MealItem, raw.items, failed, 'item in meal'),
+      usuals: validRows(Usual, raw.usuals, failed, 'usual'),
     };
     await tx(async (client) => {
       if (body.deleted_foods.length)
@@ -185,6 +191,17 @@ export function foodRoutes(app: Hono<AppEnv>) {
              ON CONFLICT (person, client_id) DO UPDATE SET name=EXCLUDED.name, kcal=EXCLUDED.kcal, protein_g=EXCLUDED.protein_g,
                carbs_g=EXCLUDED.carbs_g, fat_g=EXCLUDED.fat_g, serving_g=EXCLUDED.serving_g, source=EXCLUDED.source, synced_at=now()`,
             [f.client_id ?? `${f.id}:${f.created_at}`, f.name, f.kcal, f.protein_g, f.carbs_g, f.fat_g, f.serving_g, f.source, local(f.created_at), person],
+          ),
+        );
+      }
+      if (body.deleted_usuals.length)
+        await client.query('DELETE FROM usual WHERE person = $1 AND id = ANY($2)', [person, body.deleted_usuals]);
+      for (const u of body.usuals) {
+        await attempt(client, failed, `usual ${u.id}`, () =>
+          client.query(
+            `INSERT INTO usual (person, id, name, items, created_at) VALUES ($1,$2,$3,$4,$5)
+             ON CONFLICT (person, id) DO UPDATE SET name=EXCLUDED.name, items=EXCLUDED.items`,
+            [person, u.id, u.name, JSON.stringify(u.items), u.created_at],
           ),
         );
       }
@@ -218,7 +235,7 @@ export function foodRoutes(app: Hono<AppEnv>) {
   app.get('/v1/food', async (c) => {
     const person = me(c);
     const stamp = (col: string) => `to_char(${col} AT TIME ZONE '${ZONE}', 'YYYY-MM-DD"T"HH24:MI:SS')`;
-    const [foods, meals, items] = await Promise.all([
+    const [foods, meals, items, usuals] = await Promise.all([
       pool.query('SELECT client_id, name, kcal, protein_g, carbs_g, fat_g, serving_g, source, created_at FROM food WHERE person = $1 ORDER BY id', [person]),
       pool.query(
         `SELECT id, ${stamp('eaten_at')} AS eaten_at, slot, note, source, ${stamp('created_at')} AS created_at FROM meal WHERE person = $1 ORDER BY eaten_at`,
@@ -229,8 +246,9 @@ export function foodRoutes(app: Hono<AppEnv>) {
          FROM meal_item i JOIN meal m ON m.id = i.meal_id WHERE m.person = $1 ORDER BY i.id`,
         [person],
       ),
+      pool.query('SELECT id, name, items, created_at FROM usual WHERE person = $1 ORDER BY created_at', [person]),
     ]);
-    return c.json({ foods: foods.rows, meals: meals.rows, items: items.rows });
+    return c.json({ foods: foods.rows, meals: meals.rows, items: items.rows, usuals: usuals.rows });
   });
 
   // Typical nutrition for a food by name, to prefill the "new food" form. The person confirms it.

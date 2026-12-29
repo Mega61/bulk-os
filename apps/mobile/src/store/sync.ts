@@ -159,15 +159,18 @@ async function pushFood(db: SQLiteDatabase) {
   );
   const meals = await db.getAllAsync('SELECT id, eaten_at, slot, note, source, created_at FROM meal');
   const items = await db.getAllAsync('SELECT meal_id, name, grams, kcal, protein_g, carbs_g, fat_g FROM meal_item ORDER BY id');
+  const usuals = (await db.getAllAsync<{ items: string }>('SELECT id, name, items, created_at FROM usual')).map((u) => ({ ...u, items: JSON.parse(u.items) }));
+  const deleted_usuals = await deletedIds(db, 'usual_deleted');
   const deleted_meals = await deletedIds(db, 'meal_deleted');
   const deleted_foods = await deletedIds(db, 'food_deleted');
   const r = await request<{ failed?: Failure[] }>(
     '/v1/sync/food',
-    { method: 'POST', body: JSON.stringify({ foods, meals, items, deleted_meals, deleted_foods }) },
+    { method: 'POST', body: JSON.stringify({ foods, meals, items, usuals, deleted_meals, deleted_foods, deleted_usuals }) },
     20000,
   );
   await forgetDeleted(db, 'meal_deleted', deleted_meals);
   await forgetDeleted(db, 'food_deleted', deleted_foods);
+  await forgetDeleted(db, 'usual_deleted', deleted_usuals);
   return r.failed;
 }
 
@@ -178,11 +181,12 @@ type PulledItem = { meal_id: string; name: string; grams: number; kcal: number; 
 /** Once per install: meals and foods logged before a reinstall come back. */
 async function pullFood(db: SQLiteDatabase) {
   if (await getMeta(db, 'pulled_food')) return 0;
-  const r = await request<{ foods: PulledFood[]; meals: PulledMeal[]; items: PulledItem[] }>('/v1/food', {}, 30000);
+  const r = await request<{ foods: PulledFood[]; meals: PulledMeal[]; items: PulledItem[]; usuals?: { id: string; name: string; items: unknown; created_at: string }[] }>('/v1/food', {}, 30000);
   const haveM = new Set((await db.getAllAsync<{ id: string }>('SELECT id FROM meal')).map((m) => m.id));
   const haveF = new Set((await db.getAllAsync<{ c: string }>(`SELECT ${CLIENT_ID} AS c FROM food`)).map((f) => f.c));
   const goneM = new Set(await deletedIds(db, 'meal_deleted'));
   const goneF = new Set(await deletedIds(db, 'food_deleted'));
+  const goneU = new Set(await deletedIds(db, 'usual_deleted'));
   const meals = r.meals.filter((m) => !haveM.has(m.id) && !goneM.has(m.id));
   await inTx(db, async () => {
     for (const f of r.foods.filter((f) => !haveF.has(f.client_id) && !goneF.has(f.client_id))) {
@@ -191,6 +195,8 @@ async function pullFood(db: SQLiteDatabase) {
         f.client_id, f.name, f.kcal, f.protein_g, f.carbs_g, f.fat_g, f.serving_g, f.source, f.created_at,
       );
     }
+    for (const u of (r.usuals ?? []).filter((u) => !goneU.has(u.id)))
+      await db.runAsync('INSERT OR IGNORE INTO usual (id, name, items, created_at) VALUES (?, ?, ?, ?)', u.id, u.name, JSON.stringify(u.items), u.created_at);
     for (const m of meals) {
       await db.runAsync(
         'INSERT INTO meal (id, eaten_at, slot, note, source, photo_uri, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
