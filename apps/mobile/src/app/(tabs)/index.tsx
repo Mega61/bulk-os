@@ -53,7 +53,7 @@ export default function Today() {
       (async () => {
         setOpen(
           await db.getFirstAsync<WorkoutRow & { sets: number }>(
-            `SELECT w.*, (SELECT COUNT(*) FROM workout_set s WHERE s.workout_id = w.id) AS sets
+            `SELECT w.*, (SELECT COUNT(*) FROM workout_set s WHERE s.workout_id = w.id AND s.kind != 'warmup') AS sets
              FROM workout w WHERE finished_at IS NULL ORDER BY started_at DESC`,
           ),
         );

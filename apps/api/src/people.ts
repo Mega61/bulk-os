@@ -78,7 +78,8 @@ export function macros(p: Pick<Person, 'kcal' | 'protein_g_per_kg' | 'fat_g'>, t
 // ---------- program (what the phone trains) ----------
 const Slot = z.object({
   exercise: z.string(),
-  sets: z.number().int().min(1),
+  sets: z.number().int().min(1), // hard sets
+  warmups: z.number().int().min(0).max(2).optional(),
   reps: z.tuple([z.number().int(), z.number().int()]),
   kind: z.enum(['compound', 'isolation']),
   priority: z.boolean().optional(),

@@ -13,8 +13,8 @@ process.env.EXPO_PUBLIC_PEOPLE = 'juan:Juan:tj,maria:Maria:tm';
 
 const { openDb } = await import('./native.mjs');
 const S = (f) => import(`../src/${f}.ts`);
-const [dbm, meta, food, sets, sync, weights, photos, machines, history, profile, recipes, health, D, plan, prog, next, session] = await Promise.all(
-  ['store/db', 'store/meta', 'store/food', 'store/sets', 'store/sync', 'store/weights', 'store/photos', 'store/machines', 'store/history', 'store/profile', 'store/recipes', 'store/health', 'domain/food', 'domain/plan', 'domain/program', 'surfaces/next', 'store/sessionPlan'].map(S),
+const [dbm, meta, food, sets, sync, weights, photos, machines, history, profile, recipes, health, D, plan, prog, next, session, loads, gear, fixes] = await Promise.all(
+  ['store/db', 'store/meta', 'store/food', 'store/sets', 'store/sync', 'store/weights', 'store/photos', 'store/machines', 'store/history', 'store/profile', 'store/recipes', 'store/health', 'domain/food', 'domain/plan', 'domain/program', 'surfaces/next', 'store/sessionPlan', 'domain/loads', 'store/gear', 'store/fixes'].map(S),
 );
 
 async function phone(person = 'juan') {
@@ -30,8 +30,8 @@ async function workout(db, id, { key = 'upper_a', at = stamp(), done = true } = 
 }
 const addSet = (db, w, i, o = {}) =>
   db.runAsync(
-    'INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, machine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    w, o.slot ?? 0, o.exercise ?? 'Hack Squat', i, o.kg ?? 60, o.reps ?? 8, 2, o.at ?? stamp(), o.machine ?? '',
+    'INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, machine, kind, gear, unit, weight_in) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    w, o.slot ?? 0, o.exercise ?? 'Hack Squat', i, o.kg ?? 60, o.reps ?? 8, 2, o.at ?? stamp(), o.machine ?? '', o.kind ?? 'work', o.gear ?? '', o.unit ?? 'kg', o.weight_in ?? null,
   );
 const item = (name, grams = 100) => ({ name, grams, kcal: 100, protein_g: 10, carbs_g: 10, fat_g: 2 });
 const meal = (o = {}) => ({ eaten_at: stamp(), slot: 'lunch', note: null, source: 'manual', photo_uri: null, items: [item('Arroz')], ...o });
@@ -41,7 +41,11 @@ test('an installed phone upgrades without losing anything, and repeated labels c
   await dbm.migrate(db);
   // Take it back to what version 7 looked like.
   await db.execAsync(`DROP TABLE weigh_in; ALTER TABLE food DROP COLUMN client_id; ALTER TABLE cardio DROP COLUMN client_id;
-    ALTER TABLE exercise_photo DROP COLUMN client_id; ALTER TABLE exercise_photo DROP COLUMN machine; PRAGMA user_version = 7;`);
+    ALTER TABLE exercise_photo DROP COLUMN client_id; ALTER TABLE exercise_photo DROP COLUMN machine;
+    ALTER TABLE workout_set DROP COLUMN kind; ALTER TABLE workout_set DROP COLUMN gear; PRAGMA user_version = 7;`);
+  // A ramp-up set, two hard ones, and a lighter back-off set.
+  await db.runAsync("INSERT INTO workout (id, session_key, block_week, started_at) VALUES ('w', 'legs', 1, 't')");
+  for (const [i, kg] of [30, 60, 60, 40].entries()) await db.runAsync("INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, created_at) VALUES ('w', 0, 'Hack Squat', ?, ?, 8, 't')", i, kg);
   for (let i = 0; i < 37; i++) await db.runAsync("INSERT INTO food (name, kcal, protein_g, carbs_g, fat_g, source, created_at) VALUES ('Arepa de yuca', 200, 5, 40, 2, 'label', ?)", `t${i}`);
   await db.runAsync("INSERT INTO food (name, kcal, protein_g, carbs_g, fat_g, source, created_at) VALUES ('Olla', 100, 5, 4, 2, 'batch', 'b')");
   await db.runAsync("INSERT INTO exercise_photo (exercise, uri, created_at) VALUES ('Hack Squat', 'file:///a.jpg', 't')");
@@ -49,6 +53,7 @@ test('an installed phone upgrades without losing anything, and repeated labels c
   assert.deepEqual((await db.getAllAsync('SELECT name FROM food ORDER BY id')).map((f) => f.name), ['Arepa de yuca', 'Olla']);
   assert.equal((await meta.deletedIds(db, 'food_deleted')).length, 36);
   assert.equal((await photos.photosFor(db, 'Hack Squat'))[0].machine, '');
+  assert.deepEqual((await db.getAllAsync('SELECT kind FROM workout_set ORDER BY set_index')).map((x) => x.kind), ['warmup', 'work', 'work', 'work']);
   await dbm.migrate(db); // again is a no-op
 });
 
@@ -186,6 +191,113 @@ test('the notification follows the order chosen in the plan', async () => {
   assert.equal(n.slotIndex, p.order.at(-1));
 });
 
+const lb = (n, reps, o = {}) => ({ weight_kg: n / 2.20462, weight_in: n, unit: 'lb', reps, rir: 1, kind: 'work', ...o });
+const bench = { exercise: 'Dumbbell Bench Press', sets: 2, warmups: 1, reps: [8, 10], kind: 'compound' };
+const ask = (o = {}) => plan.planNext({ slot: bench, week: 2, unit: 'lb', mode: 'dumbbell', sessions: [], logged: [], ...o });
+
+test('what to do next: up, stay, back off, deload', () => {
+  const v = (sessions, o = {}) => plan.verdict(o.slot ?? bench, o.week ?? 2, sessions, 'lb', o.mode ?? 'dumbbell');
+  assert.deepEqual(v([]), { move: 'find', weight: null, reps: [8] });
+  assert.deepEqual(v([[lb(65, 10), lb(65, 10)]]), { move: 'up', weight: 70, reps: [8] });
+  assert.deepEqual(v([[lb(65, 8), lb(65, 6)]]), { move: 'same', weight: 65, reps: [9, 7] });
+  // One bad day is not a reason to go lighter; two without progress are.
+  assert.equal(v([[lb(65, 7), lb(65, 5)], [lb(65, 9), lb(65, 8)]]).move, 'same');
+  assert.deepEqual(v([[lb(65, 7), lb(65, 5)], [lb(65, 7), lb(65, 6)]]), { move: 'down', weight: 55, reps: [8] });
+  assert.equal(v([[lb(65, 7), lb(65, 7)], [lb(65, 7), lb(65, 5)]]).move, 'same'); // short, but improving
+  assert.equal(v([[lb(65, 7)], [lb(60, 7)]]).move, 'same'); // it just went up
+  assert.deepEqual(v([[lb(65, 10), lb(65, 10)]], { week: prog.BLOCK.weeks }), { move: 'deload', weight: 65, reps: [8] });
+  // A warm-up at the top of the range doesn't count, and neither does a lighter one nobody marked.
+  assert.equal(v([[lb(45, 10, { kind: 'warmup' }), lb(65, 8), lb(65, 8)]]).weight, 65);
+  assert.equal(v([[lb(45, 10, { kind: undefined }), lb(65, 10), lb(65, 10)]]).move, 'up');
+  // 10 lb more on a 20 lb pin is too big a jump: reps first.
+  const curl = { ...bench, reps: [10, 12] };
+  assert.deepEqual(v([[lb(20, 12, { rir: 0 })]], { slot: curl, mode: 'pin' }), { move: 'same', weight: 20, reps: [13] });
+  // Bodyweight counts as a load on pull-ups.
+  assert.deepEqual(v([[lb(0, 10), lb(0, 10)]], { mode: 'added' }), { move: 'up', weight: 5, reps: [8] });
+});
+
+test('after the warm-up comes the real weight, not a copy of the warm-up', () => {
+  const sessions = [[lb(65, 8), lb(65, 7)]];
+  const w = ask({ sessions });
+  assert.deepEqual([w.kind, w.weight, w.reps, w.rir, w.number, w.of], ['warmup', 35, 8, null, 1, 1]);
+  const warm = lb(35, 8, { kind: 'warmup' });
+  const a = ask({ sessions, logged: [warm] });
+  assert.deepEqual([a.kind, a.weight, a.reps, a.number, a.of], ['work', 65, 9, 1, 2]);
+  const b = ask({ sessions, logged: [warm, lb(65, 9)] });
+  assert.deepEqual([b.kind, b.weight, b.reps, b.number], ['work', 65, 8, 2]);
+  assert.equal(ask({ sessions, skipWarmup: true }).kind, 'work');
+  assert.deepEqual([ask({ sessions, logged: [warm, lb(60, 9)] }).weight, ask({ sessions, logged: [warm, lb(60, 9)] }).reps], [60, 9]); // chose lighter today
+  const squat = { ...bench, exercise: 'Hack Squat', warmups: 2 };
+  const s2 = [[lb(270, 8)]];
+  assert.deepEqual([0, 1, 2].map((n) => ask({ slot: squat, mode: 'plates', sessions: s2, logged: Array(n).fill(lb(135, 8, { kind: 'warmup' })) }).weight), [135, 205, 270]);
+  assert.equal(plan.instruction(ask({ sessions: [[lb(65, 10), lb(65, 10)]], skipWarmup: true })), 'Go up to 70 lb');
+  // Programs without warm-ups behave as before.
+  assert.equal(ask({ slot: { ...bench, warmups: undefined }, sessions }).kind, 'work');
+});
+
+test('a third hard set is only offered on arms, from week 3, when reps hold', () => {
+  const arm = { ...bench, priority: true };
+  const last = [lb(30, 10), lb(30, 10)];
+  const f = (o = {}) => plan.bonusSet(o.slot ?? arm, o.week ?? 3, o.muscles ?? ['biceps'], o.today ?? last, last);
+  assert.deepEqual([f(), f({ week: 2 }), f({ muscles: ['quads'] }), f({ slot: bench }), f({ today: [lb(30, 8), lb(30, 8)] }), f({ week: prog.BLOCK.weeks })], [true, false, false, false, false, false]);
+});
+
+test('every exercise says which number to type, and slips are caught', () => {
+  const m = loads.countMode;
+  assert.deepEqual(
+    ['Dumbbell Bench Press', 'Hammer Curl', 'Cable Hammer Curl', 'Hack Squat', 'Sled Leg Press', 'Lying Leg Curl', 'Incline Machine Bench Press', 'Bench Press', 'Romanian Deadlift', 'Bayesian Curl', 'Pull Ups', 'Machine Row'].map(m),
+    ['dumbbell', 'dumbbell', 'pin', 'plates', 'plates', 'pin', 'pin', 'barbell', 'barbell', 'side', 'added', 'pin'],
+  );
+  assert.deepEqual([loads.oddJump(65, 29.5), loads.oddJump(31.8, 29.5), loads.oddJump(13, 29.5), loads.oddJump(65, null)], ['heavier', null, 'lighter', null]);
+});
+
+test('belt sets compare with belt sets, and warm-ups count nowhere', async () => {
+  const db = await phone();
+  const E = 'Hack Squat';
+  await workout(db, 'a', { at: stamp(6) });
+  await addSet(db, 'a', 0, { kg: 100 });
+  await workout(db, 'b', { at: stamp(3) });
+  await addSet(db, 'b', 0, { kg: 60, kind: 'warmup' });
+  await addSet(db, 'b', 1, { kg: 120, gear: 'belt' });
+  const load = async () => (await history.exerciseContext(db, E));
+  assert.equal((await load()).sessions[0][0].weight_kg, 100);
+  await gear.setCurrentGear(db, E, 'belt');
+  assert.deepEqual([(await load()).sessions[0][0].weight_kg, (await load()).newGear], [120, false]);
+  await gear.setCurrentGear(db, E, 'belt,straps');
+  assert.deepEqual([(await load()).sessions[0][0].weight_kg, (await load()).newGear], [120, true]);
+  assert.equal((await history.liftTrends(db)).length, 2);
+  assert.deepEqual((await history.setsBetween(db, stamp(9), stamp(-1))).map((x) => x.sets), [2]);
+});
+
+test('the notification moves from warm-up to the real weight', async () => {
+  const db = await phone();
+  await workout(db, 'old', { key: 'push', at: stamp(7) });
+  const E = prog.SESSIONS.push.slots[0].exercise;
+  await addSet(db, 'old', 0, { exercise: E, kg: 50, reps: 11 });
+  await workout(db, 'w', { key: 'push', done: false });
+  const now = async () => next.plannedLabel((await next.nextSet(db, await next.activeWorkout(db))).planned);
+  assert.match(await now(), /^Warm-up · \d+ kg × 8$/);
+  await addSet(db, 'w', 0, { exercise: E, kg: 30, kind: 'warmup' });
+  assert.match(await now(), /50 kg × /);
+  assert.equal((await next.snapshot(db)).kicker.includes(' 0/') || (await next.snapshot(db)).kicker.includes('· 0/'), true);
+});
+
+test('one-off corrections change only the exact sets, once', async () => {
+  const db = await phone();
+  await workout(db, 'w');
+  await addSet(db, 'w', 0, { kg: 20, unit: 'lb', weight_in: 45 });
+  await addSet(db, 'w', 1, { kg: 65, unit: 'kg', weight_in: 65 });
+  const f = { id: 't', person: 'juan', sets: [{ workout_id: 'w', exercise: 'Hack Squat', unit: 'kg', weight_in: 65, to: { unit: 'lb' } }], meta: { 'unit:Hack Squat': 'lb' } };
+  await fixes.applyFixes(db, 'maria', f);
+  assert.equal((await db.getAllAsync("SELECT * FROM workout_set WHERE unit = 'kg'")).length, 1);
+  await fixes.applyFixes(db, 'juan', f);
+  const got = await db.getAllAsync('SELECT weight_kg, unit FROM workout_set ORDER BY set_index');
+  assert.deepEqual(got.map((x) => [x.weight_kg, x.unit]), [[20, 'lb'], [29.48, 'lb']]);
+  await db.runAsync("UPDATE workout_set SET unit = 'kg' WHERE set_index = 1");
+  await fixes.applyFixes(db, 'juan', f);
+  assert.equal((await db.getFirstAsync('SELECT unit FROM workout_set WHERE set_index = 1')).unit, 'kg');
+});
+
 test('block end, next block, split sleep, times', () => {
   const [y, m, d] = prog.BLOCK.start.split('-').map(Number);
   assert.equal(plan.blockOver(new Date(y, m - 1, d + prog.BLOCK.weeks * 7 - 1, 23)), false);
@@ -219,7 +331,8 @@ test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, asyn
 
   await t.test('everything comes back on a new phone', async () => {
     await workout(old, 'w1');
-    await addSet(old, 'w1', 0, { machine: 'Blue' });
+    await addSet(old, 'w1', 0, { machine: 'Blue', kind: 'warmup' });
+    await addSet(old, 'w1', 2, { machine: 'Blue', gear: 'belt' });
     await addSet(old, 'w1', 1);
     await old.runAsync("INSERT INTO cardio (workout_id, kind, minutes, created_at) VALUES (NULL, 'treadmill', 20, ?)", stamp(1));
     await food.saveFood(old, { name: 'Arepa', kcal: 200, protein_g: 5, carbs_g: 40, fat_g: 2, serving_g: 90 }, 'label');
@@ -234,7 +347,7 @@ test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, asyn
     ok(await sync.syncAll(fresh));
     const dump = async (db) => ({
       w: await db.getAllAsync('SELECT * FROM workout'),
-      s: await db.getAllAsync('SELECT slot_index, exercise, set_index, weight_kg, reps, machine, created_at FROM workout_set ORDER BY set_index'),
+      s: await db.getAllAsync('SELECT slot_index, exercise, set_index, weight_kg, reps, machine, kind, gear, created_at FROM workout_set ORDER BY set_index'),
       c: await db.getAllAsync('SELECT kind, minutes, created_at FROM cardio'),
       f: await db.getAllAsync('SELECT name, kcal, serving_g FROM food'),
       m: await db.getAllAsync('SELECT id, eaten_at, slot FROM meal'),

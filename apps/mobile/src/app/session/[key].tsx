@@ -2,32 +2,35 @@ import * as Haptics from 'expo-haptics';
 import { useKeepAwake } from 'expo-keep-awake';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { blockWeek, plannedSet, restFor, targetFor, workingSets } from '@/domain/plan';
+import { blockWeek, bonusSet, hardSets, instruction, planNext, restFor, targetFor, type SetKind } from '@/domain/plan';
 import { CARDIO, cardioLabel, planLabel, whenOf, type CardioKind, type CardioPlan, type CardioWhen } from '@/domain/cardio';
-import { SESSIONS, sessionName, type SessionKey, type Slot } from '@/domain/program';
+import { GEAR, gearList, gearName, toggleGear } from '@/domain/gear';
+import { COUNT, loadIn, oddJump } from '@/domain/loads';
+import { PRIMARY, SESSIONS, sessionName, type SessionKey, type Slot } from '@/domain/program';
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
 import { getMeta, setMeta } from '@/store/meta';
 import { plannedCardio } from '@/store/cardioPlan';
 import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
-import { lastPerformance } from '@/store/history';
+import { setCurrentGear, skipWarmup, warmupSkipped } from '@/store/gear';
+import { exerciseContext, type ExerciseContext } from '@/store/history';
 import { currentMachine, setCurrentMachine } from '@/store/machines';
 import { deleteWorkout, finishWorkout, removeSet, updateSet } from '@/store/sets';
 import { syncAll } from '@/store/sync';
 import { clearPlan, defaultPlan, loadPlan, savePlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
-import { nextSet, plannedLabel } from '@/surfaces/next';
+import { nextSet, plannedLabel, setLabel } from '@/surfaces/next';
 import { cancelRestEnd, refreshSurfaces, scheduleRestEnd } from '@/surfaces/notify';
 import { ExerciseThumb } from '@/ui/Demo';
 import { ExerciseSheet } from '@/ui/ExerciseSheet';
-import { Button, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm } from '@/ui/kit';
+import { Button, Chip, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm } from '@/ui/kit';
 import { CardioSheet } from '@/ui/CardioSheet';
 import { SetEditSheet, type SetEdit } from '@/ui/SetEditSheet';
 import { C, F, R, S, T } from '@/ui/theme';
 
-type Last = Awaited<ReturnType<typeof lastPerformance>>;
+const hardOnly = (l: SetRow[]) => l.filter((s) => s.kind !== 'warmup');
 
 export default function SessionScreen() {
   const { key } = useLocalSearchParams<{ key: SessionKey }>();
@@ -69,6 +72,7 @@ function Session() {
   const [sets, setSets] = useState<SetRow[]>([]);
   const [order, setOrder] = useState<number[]>(() => defaultPlan(key).order);
   const [names, setNames] = useState<string[]>(() => session.slots.map((s) => s.exercise));
+  const [noWarmup, setNoWarmup] = useState<Record<number, boolean>>({});
   const [focus, setFocus] = useState<number | null>(null);
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -86,7 +90,7 @@ function Session() {
   const [planWhen, setPlanWhen] = useState<CardioWhen | null>(null);
   const unitOf = (ex: string): Unit => units[ex] ?? 'kg';
 
-  const doneFor = (i: number, list = sets) => list.filter((s) => s.slot_index === i).length;
+  const doneFor = (i: number, list = sets) => hardOnly(list).filter((s) => s.slot_index === i).length;
   const isComplete = (i: number, list = sets) => doneFor(i, list) >= targetFor(session.slots[i], week).sets;
   const autoActive = order.find((i) => !isComplete(i)) ?? null;
   const active = focus ?? autoActive;
@@ -107,6 +111,8 @@ function Session() {
         setWorkoutId(open.id);
         rows = await db.getAllAsync<SetRow>('SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index', open.id);
         setSets(rows);
+        const skips = await Promise.all(session.slots.map((_, i) => warmupSkipped(db, open.id, i)));
+        setNoWarmup(Object.fromEntries(skips.map((v, i) => [i, v])));
         setCardio(await db.getAllAsync<CardioRow>('SELECT * FROM cardio WHERE workout_id = ? ORDER BY id', open.id));
       }
       const swapped = open ? await Promise.all(session.slots.map((_, i) => getMeta(db, `swap:${open.id}:${i}`))) : [];
@@ -138,7 +144,7 @@ function Session() {
     if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
   };
 
-  const saveSet = async (slotIndex: number, weight: number, reps: number, rir: number | null, unit: Unit = 'kg', weightIn: number | null = null) => {
+  const saveSet = async (slotIndex: number, weight: number, reps: number, rir: number | null, unit: Unit = 'kg', weightIn: number | null = null, kind: SetKind = 'work', gear = '') => {
     const id = await ensureWorkout();
     const setIndex = Math.max(-1, ...sets.filter((s) => s.slot_index === slotIndex).map((s) => s.set_index)) + 1;
     const row: Omit<SetRow, 'id'> = {
@@ -153,10 +159,12 @@ function Session() {
       unit,
       weight_in: weightIn,
       machine: await currentMachine(db, names[slotIndex]),
+      kind,
+      gear,
     };
     const res = await db.runAsync(
-      `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO workout_set (workout_id, slot_index, exercise, set_index, weight_kg, reps, rir, created_at, unit, weight_in, machine, kind, gear)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       row.workout_id,
       row.slot_index,
       row.exercise,
@@ -168,12 +176,14 @@ function Session() {
       unit,
       weightIn,
       row.machine ?? '',
+      kind,
+      gear,
     );
     const nextSets = [...sets, { id: res.lastInsertRowId, ...row }];
     setSets(nextSets);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-    const secs = restFor(session.slots[slotIndex]);
+    const secs = restFor(session.slots[slotIndex], kind === 'warmup');
     if (restOn) {
       const until = Date.now() + secs * 1000;
       setRest({ until, total: secs });
@@ -191,7 +201,7 @@ function Session() {
       const n = w ? await nextSet(db, w) : null;
       await scheduleRestEnd(
         secs,
-        n ? `${n.exercise} · set ${n.setNumber}/${n.setsTarget} · ${plannedLabel(n.planned, n.unit)}` : 'All sets done: finish the session',
+        n ? `${n.exercise} · ${setLabel(n.planned)} · ${plannedLabel(n.planned)}` : 'All sets done: finish the session',
       );
     }
     await refreshSurfaces(db);
@@ -206,9 +216,8 @@ function Session() {
       const n = w ? await nextSet(db, w) : null;
       if (!n) return;
       if (n.planned.weight === null) return scrollToSlot(n.slotIndex);
-      const u = n.unit;
-      const shown = showKg(n.planned.weight, u);
-      await saveSet(n.slotIndex, toKg(shown, u), n.planned.reps, n.planned.rir, u, shown);
+      const { weight, unit, reps, rir, kind } = n.planned;
+      await saveSet(n.slotIndex, Math.round(toKg(weight, unit) * 100) / 100, reps, rir, unit, weight, kind, kind === 'warmup' ? '' : n.gear);
       scrollToSlot(n.slotIndex);
     })();
     // saveSet reads current state; this only reacts to a new notification action.
@@ -285,6 +294,12 @@ function Session() {
     await refreshSurfaces(db);
   };
 
+  const setSkip = async (i: number, skip: boolean) => {
+    setNoWarmup((p) => ({ ...p, [i]: skip }));
+    await skipWarmup(db, await ensureWorkout(), i, skip);
+    await refreshSurfaces(db);
+  };
+
   const openCardio = async () => {
     await ensureWorkout();
     setCardioOpen(true);
@@ -323,7 +338,7 @@ function Session() {
   };
 
   const confirmFinish = () => {
-    const left = totalTarget - sets.length;
+    const left = totalTarget - hardOnly(sets).length;
     if (left <= 0) return finish();
     confirm({
       title: 'Finish early?',
@@ -346,7 +361,7 @@ function Session() {
       <View style={styles.header}>
         <View style={styles.headerRow}>
           <Text style={T.label}>
-            <Text style={{ color: C.text, fontFamily: F.display, fontSize: 18 }}>{sets.length}</Text> / {totalTarget} sets
+            <Text style={{ color: C.text, fontFamily: F.display, fontSize: 18 }}>{hardOnly(sets).length}</Text> / {totalTarget} sets
           </Text>
           <View style={styles.headerRight}>
             {rest ? <RestPill rest={rest} onSkip={skipRest} /> : <Text style={T.label}>{allDone ? 'All sets done' : restOn ? 'Ready' : 'Timer off'}</Text>}
@@ -361,7 +376,7 @@ function Session() {
             </Pressable>
           </View>
         </View>
-        <ProgressBar value={sets.length} total={totalTarget} />
+        <ProgressBar value={hardOnly(sets).length} total={totalTarget} />
       </View>
 
       <ScrollView ref={scrollRef} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
@@ -414,9 +429,11 @@ function Session() {
                   onRename={(n) => rename(i, n)}
                   onSave={saveSet}
                   onEdit={setEditing}
+                  noWarmup={!!noWarmup[i]}
+                  onSkipWarmup={(skip) => setSkip(i, skip)}
                 />
               ) : isComplete(i) ? (
-                <DoneRow slot={slot} name={names[i]} week={week} logged={logged} unit={unitOf(names[i])} onPress={() => setFocus(i)} onDelete={deleteSet} />
+                <DoneRow workoutId={workoutId} slot={slot} name={names[i]} week={week} logged={logged} unit={unitOf(names[i])} onPress={() => setFocus(i)} onDelete={deleteSet} />
               ) : (
                 <UpcomingRow
                   slot={slot}
@@ -527,6 +544,7 @@ function CardioBlock({
 }
 
 function DoneRow({
+  workoutId,
   slot,
   name,
   week,
@@ -535,6 +553,7 @@ function DoneRow({
   onPress,
   onDelete,
 }: {
+  workoutId: string | null;
   slot: Slot;
   name: string;
   week: number;
@@ -544,10 +563,17 @@ function DoneRow({
   onDelete: (row: SetRow) => void;
 }) {
   const t = targetFor(slot, week);
-  const best = logged.reduce((b, s) => (s.weight_kg * s.reps > b.weight_kg * b.reps ? s : b), logged[0]);
+  const db = useSQLiteContext();
+  const hard = hardOnly(logged);
+  const best = hard.reduce((b, s) => (s.weight_kg * s.reps > b.weight_kg * b.reps ? s : b), hard[0]);
+  const [ctx, setCtx] = useState<ExerciseContext | null>(null);
+  useEffect(() => {
+    exerciseContext(db, name, workoutId ?? undefined).then(setCtx);
+  }, [db, name, workoutId]);
+  const bonus = !!ctx && bonusSet(slot, week, PRIMARY[name] ?? [], logged, ctx.sessions[0]);
   return (
     <Pressable onPress={onPress} onLongPress={() => onDelete(logged[logged.length - 1])} style={styles.doneRow} android_ripple={{ color: C.lineSoft }}>
-      <Tally done={logged.length} total={t.sets} size="sm" />
+      <Tally done={hard.length} total={t.sets} size="sm" />
       <Text style={[T.body, { flex: 1, color: C.muted }]} numberOfLines={1}>
         {name}
       </Text>
@@ -555,6 +581,7 @@ function DoneRow({
         {fmtSet(best, unit)}
         {best.rir !== null ? ` · ${best.rir}` : ''}
       </Text>
+      {bonus ? <Button label="+1 set" kind="tonal" onPress={onPress} /> : null}
     </Pressable>
   );
 }
@@ -562,11 +589,11 @@ function DoneRow({
 function UpcomingRow({ slot, name, week, logged, unit, onPress }: { slot: Slot; name: string; week: number; logged: SetRow[]; unit: Unit; onPress: () => void }) {
   const db = useSQLiteContext();
   const t = targetFor(slot, week);
-  const [last, setLast] = useState<Last>(undefined);
+  const [ctx, setCtx] = useState<ExerciseContext | null>(null);
   useEffect(() => {
-    lastPerformance(db, name).then(setLast);
+    exerciseContext(db, name).then(setCtx);
   }, [db, name]);
-  const plan = plannedSet(slot, week, logged, last?.sets);
+  const plan = ctx ? planNext({ slot, week, unit, mode: ctx.mode, sessions: ctx.sessions, logged, machine: ctx.machine, kind: 'work' }) : null;
   return (
     <Pressable onPress={onPress} style={styles.upRow} android_ripple={{ color: C.lineSoft }}>
       <ExerciseThumb exercise={name} size={44} />
@@ -579,7 +606,7 @@ function UpcomingRow({ slot, name, week, logged, unit, onPress }: { slot: Slot; 
           {logged.length ? ` · ${logged.length} done` : ''}
         </Text>
       </View>
-      <Text style={[T.label, { color: C.text }]}>{plan.weight !== null ? `${showKg(plan.weight, unit)} ${unit}` : ''}</Text>
+      <Text style={[T.label, { color: C.text }]}>{plan && plan.weight !== null ? `${plan.weight} ${unit}` : ''}</Text>
     </Pressable>
   );
 }
@@ -596,7 +623,11 @@ function ActiveCard({
   onRename,
   onSave,
   onEdit,
+  noWarmup,
+  onSkipWarmup,
 }: {
+  noWarmup: boolean;
+  onSkipWarmup: (skip: boolean) => void;
   unit: Unit;
   onUnit: (u: Unit) => void;
   index: number;
@@ -606,60 +637,93 @@ function ActiveCard({
   workoutId: string | null;
   logged: SetRow[];
   onRename: (n: string) => void;
-  onSave: (slotIndex: number, weight: number, reps: number, rir: number | null, unit: Unit, weightIn: number) => Promise<void>;
+  onSave: (slotIndex: number, weight: number, reps: number, rir: number | null, unit: Unit, weightIn: number, kind: SetKind, gear: string) => Promise<void>;
   onEdit: (row: SetRow) => void;
 }) {
   const db = useSQLiteContext();
   const t = targetFor(slot, week);
-  const [last, setLast] = useState<Last>(undefined);
+  const [ctx, setCtx] = useState<ExerciseContext | null>(null);
   const [menu, setMenu] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [machine, setMachine] = useState<string | null>(null);
+  const { sheet, confirm } = useConfirm();
 
+  // Machine, gear, way of counting and history: what the plan depends on.
+  const load = useCallback(() => exerciseContext(db, name, workoutId ?? undefined).then(setCtx), [db, name, workoutId]);
   useEffect(() => {
-    currentMachine(db, name).then(setMachine);
-  }, [db, name]);
-  // History and the planned load follow the machine in use.
-  useEffect(() => {
-    if (machine !== null) lastPerformance(db, name, workoutId ?? undefined, machine).then(setLast);
-  }, [db, name, workoutId, machine]);
+    load();
+  }, [load]);
+  const machine = ctx?.machine ?? '';
+  const gear = ctx?.gear ?? '';
 
   // Inputs show the planned set; edits apply until the plan changes (a set is logged, history loads, swap).
-  // Another machine mid-exercise has its own load: only repeat the last set if it was on this one.
-  const prevLogged = logged.filter((s) => (s.machine ?? '') === (machine ?? '')).at(-1);
-  const plan = plannedSet(slot, week, prevLogged ? [...logged.filter((s) => s !== prevLogged), prevLogged] : [], last?.sets);
   // Not keyed on the unit: switching kg/lb keeps a typed number (it's what the plates say).
-  const sig = `${logged.length}|${last?.date ?? ''}|${name}|${machine ?? ''}`;
-  const [edit, setEdit] = useState<{ sig: string; weight?: string; reps?: string; rir?: number | null }>({ sig: '' });
+  const sig = `${logged.length}|${!!ctx}|${name}|${machine}|${gear}|${noWarmup}`;
+  const [edit, setEdit] = useState<{ sig: string; kind?: SetKind; weight?: string; reps?: string; rir?: number | null }>({ sig: '' });
   const cur = edit.sig === sig ? edit : { sig };
-  const planShown = prevLogged ? (prevLogged.unit === unit && prevLogged.weight_in != null ? prevLogged.weight_in : showKg(prevLogged.weight_kg, unit)) : plan.weight !== null ? showKg(plan.weight, unit) : null;
-  const weight = cur.weight ?? (planShown !== null ? String(planShown) : '');
+  const plan = planNext({
+    slot,
+    week,
+    unit,
+    mode: ctx?.mode ?? 'pin',
+    sessions: ctx?.sessions ?? [],
+    logged,
+    machine,
+    skipWarmup: noWarmup,
+    kind: cur.kind,
+  });
+  const warmup = plan.kind === 'warmup';
+  const weight = cur.weight ?? (plan.weight !== null ? String(plan.weight) : '');
   const reps = cur.reps ?? String(plan.reps);
-  const rir = cur.rir !== undefined ? cur.rir : plan.rir;
+  const rir = warmup ? null : cur.rir !== undefined ? cur.rir : plan.rir;
   const setWeight = (v: string) => setEdit({ ...cur, sig, weight: v });
   const setReps = (v: string) => setEdit({ ...cur, sig, reps: v });
   const setRir = (v: number | null) => setEdit({ ...cur, sig, rir: v });
+  const toggleWarmup = () => {
+    if (cur.kind) setEdit({ sig });
+    else if (warmup) onSkipWarmup(true);
+    else if (noWarmup && !hardOnly(logged).length) onSkipWarmup(false);
+    else setEdit({ sig, kind: 'warmup' });
+  };
+  const wear = async (key: string) => {
+    await setCurrentGear(db, name, toggleGear(gear, key));
+    await load();
+    await refreshSurfaces(db);
+  };
 
-  const done = logged.length;
+  const done = hardOnly(logged).length;
   const w = parseFloat(weight.replace(',', '.'));
   const r = parseInt(reps, 10);
-  const valid = !Number.isNaN(w) && !Number.isNaN(r) && r > 0;
+  const valid = !!ctx && !Number.isNaN(w) && !Number.isNaN(r) && r > 0;
   const step = stepFor(Number.isNaN(w) ? 0 : w, unit);
-  const lastWorking = last ? workingSets(last.sets) : [];
-  const lastBest = lastWorking.length ? lastWorking.reduce((b, x) => (x.weight_kg * x.reps > b.weight_kg * b.reps ? x : b), lastWorking[0]) : null;
-  const failureSet = t.lastSetFailure && done === t.sets - 1;
+  const last = hardSets(ctx?.sessions[0] ?? []);
+  const failureSet = !warmup && t.lastSetFailure && done === t.sets - 1;
+  const [moveIcon, moveColor] = warmup ? (['fire', C.muted] as const) : done ? (['repeat', C.muted] as const) : MOVE[plan.move];
 
-  const submit = async () => {
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSave(index, Math.round(toKg(w, unit) * 100) / 100, r, rir, unit, w, plan.kind, warmup ? '' : gear);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const submit = () => {
     if (!valid || saving) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       return;
     }
-    setSaving(true);
-    try {
-      await onSave(index, Math.round(toKg(w, unit) * 100) / 100, r, rir, unit, w);
-    } finally {
-      setSaving(false);
-    }
+    // 65 kg right after 65 lb is a slip: catch it before the next plan is built on it.
+    const lastKg = last.length ? Math.max(...last.map((s) => s.weight_kg)) : null;
+    const odd = warmup ? null : oddJump(toKg(w, unit), lastKg);
+    // Asked once per exercise: a repeat of a set already logged today is no surprise.
+    if (!odd || hardOnly(logged).some((s) => Math.abs(s.weight_kg - toKg(w, unit)) < 0.1)) return save();
+    confirm({
+      title: `${w} ${unit} is much ${odd} than last time`,
+      body: `Last time: ${fmtSet(last[0] as SetRow, last[0].unit ?? unit)}. Is it kg or lb?`,
+      confirm: `Yes, ${w} ${unit}`,
+      cancel: 'Change it',
+      onConfirm: save,
+    });
   };
 
   return (
@@ -675,13 +739,11 @@ function ActiveCard({
           </Text>
           {machine ? <Text style={[T.label, { color: C.text }]}>{machine}</Text> : null}
           <Text style={[T.bodyStrong, { color: C.muted, marginTop: 2 }]}>
-            {done >= t.sets ? (
-              `All ${t.sets} sets done · tap one to fix it`
-            ) : (
-              <>
-                Set <Text style={{ color: C.text }}>{done + 1}</Text> of {t.sets} · {t.reps} reps · RIR {failureSet ? '0' : t.rir}
-              </>
-            )}
+            {warmup
+              ? `${setLabel(plan)} · easy`
+              : done >= t.sets
+                ? `All ${t.sets} sets done · tap one to fix it`
+                : `${setLabel(plan)} · ${t.reps} reps · RIR ${failureSet ? '0' : t.rir}`}
           </Text>
         </Pressable>
         <Pressable onPress={() => setMenu(true)} style={styles.moreBtn} accessibilityLabel={`Options for ${name}`}>
@@ -689,19 +751,26 @@ function ActiveCard({
         </Pressable>
       </View>
 
+      {ctx ? (
+        <View style={styles.move}>
+          <Icon name={moveIcon} size={24} color={moveColor} />
+          <Text style={[T.title, { flex: 1 }]}>{done >= t.sets && !warmup ? 'Extra set, only if you feel fresh' : instruction(plan, ctx.newGear ? gearName(gear) : '')}</Text>
+        </View>
+      ) : null}
+
       {logged.length ? (
         <View style={styles.loggedWrap}>
           {logged.map((s) => (
             <Pressable key={s.id} onPress={() => onEdit(s)} style={styles.loggedChip} accessibilityHint="Tap to edit">
-              <Icon name="check" size={16} color={C.done} />
-              <Text style={T.bodyStrong}>{fmtSet(s, unit)}</Text>
+              <Icon name={s.kind === 'warmup' ? 'fire' : 'check'} size={16} color={s.kind === 'warmup' ? C.muted : C.done} />
+              <Text style={[T.bodyStrong, s.kind === 'warmup' && { color: C.muted }]}>{fmtSet(s, unit)}</Text>
               {s.rir !== null ? <Text style={T.caption}>@{s.rir}</Text> : null}
             </Pressable>
           ))}
         </View>
-      ) : lastBest ? (
-        <Text style={[T.label, { marginTop: S.sm }]}>
-          Last {showKg(lastBest.weight_kg, unit)} {unit} × {lastBest.reps}
+      ) : last.length ? (
+        <Text style={[T.label, { marginTop: 2 }]}>
+          Last time {loadIn(last[0], unit)} {unit} × {last.map((s) => s.reps).join(', ')}
         </Text>
       ) : null}
 
@@ -722,8 +791,15 @@ function ActiveCard({
           keyboard="number-pad"
         />
       </View>
-      <View style={{ marginTop: S.md }}>
-        <RirPicker value={rir} onChange={setRir} compact />
+      {ctx ? <Text style={[T.caption, { marginTop: S.xs }]}>Weight = {COUNT[ctx.mode].hint}</Text> : null}
+      {warmup ? null : (
+        <View style={{ marginTop: S.md }}>
+          <RirPicker value={rir} onChange={setRir} compact />
+        </View>
+      )}
+      <View style={styles.tags}>
+        <Chip label="Warm-up" icon="fire" selected={warmup} onPress={toggleWarmup} />
+        {warmup ? null : GEAR.map((g) => <Chip key={g.key} label={g.label} selected={gearList(gear).includes(g.key)} onPress={() => wear(g.key)} />)}
       </View>
       {failureSet ? <Text style={[T.label, { color: C.warn, marginTop: S.xs }]}>Last set: take it to failure</Text> : null}
       <Button
@@ -731,7 +807,7 @@ function ActiveCard({
         style={{ marginTop: S.md }}
         disabled={!valid || saving}
         icon="check-bold"
-        label={valid ? `Log ${w} ${unit} × ${r}` : 'Set the weight'}
+        label={valid ? `Log ${warmup ? 'warm-up ' : ''}${w} ${unit} × ${r}` : 'Set the weight'}
         onPress={submit}
       />
 
@@ -741,11 +817,12 @@ function ActiveCard({
         unit={unit}
         alternatives={[slot.exercise, ...(slot.alts ?? [])].filter((a) => a !== name)}
         swapLocked={done > 0}
-        machine={machine ?? ''}
+        machine={machine}
         onMachine={async (m) => {
           await setCurrentMachine(db, name, m);
-          setMachine(m);
+          await load();
         }}
+        onCount={load}
         onUnit={onUnit}
         onSwap={(n) => {
           onRename(n);
@@ -753,9 +830,18 @@ function ActiveCard({
         }}
         onClose={() => setMenu(false)}
       />
+      {sheet}
     </View>
   );
 }
+
+const MOVE = {
+  find: ['magnify', C.muted],
+  same: ['equal', C.muted],
+  up: ['arrow-up-bold', C.done],
+  down: ['arrow-down-bold', C.warn],
+  deload: ['arrow-down-bold', C.muted],
+} as const;
 
 function RestPill({ rest, onSkip }: { rest: { until: number; total: number }; onSkip: () => void }) {
   const [now, setNow] = useState(() => Date.now());
@@ -827,6 +913,8 @@ const styles = StyleSheet.create({
   loggedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
   loggedChip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
   entry: { flexDirection: 'row', gap: S.md, marginTop: S.sm },
+  move: { flexDirection: 'row', alignItems: 'center', gap: S.sm, marginTop: S.md },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, marginTop: S.md },
   cardioPlan: {
     flexDirection: 'row',
     alignItems: 'center',
