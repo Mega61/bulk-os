@@ -1,14 +1,16 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import type { Item } from '@/domain/food';
+import type { Item, Per100 } from '@/domain/food';
 import { toKg, type Unit } from '@/domain/units';
 
 import { inTx } from './db';
 import { getMeta, setMeta } from './meta';
 
-// One-off corrections of sets a person logged wrong, and their first usual meals, from a gitignored file (it's their data, not the app's).
+// One-off corrections of sets a person logged wrong, foods with wrong numbers, and their first usual meals, from a gitignored file (it's their data, not the app's).
 export type SetFix = { workout_id: string; exercise: string; unit?: Unit; weight_in?: number; to: { unit?: Unit; machine?: string } };
-export type Fixes = { id: string; person: string; sets: SetFix[]; meta?: Record<string, string>; usuals?: { id: string; name: string; items: Item[] }[] };
+/** A food logged with wrong numbers: only entries with exactly that name and those calories change. */
+export type FoodFix = { name: string; kcal: number; to: Per100 };
+export type Fixes = { id: string; person: string; sets: SetFix[]; meta?: Record<string, string>; foods?: FoodFix[]; usuals?: { id: string; name: string; items: Item[] }[] };
 
 function bundled(): Fixes | null {
   try {
@@ -36,6 +38,12 @@ export async function applyFixes(db: SQLiteDatabase, person: string, fixes = bun
         if (f.to.machine !== undefined) await db.runAsync('UPDATE workout_set SET machine = ? WHERE id = ?', f.to.machine, s.id);
       }
     }
+    for (const f of fixes.foods ?? [])
+      for (const table of ['meal_item', 'food'])
+        await db.runAsync(
+          `UPDATE ${table} SET kcal = ?, protein_g = ?, carbs_g = ?, fat_g = ? WHERE name = ? AND kcal = ?`,
+          f.to.kcal, f.to.protein_g, f.to.carbs_g, f.to.fat_g, f.name, f.kcal,
+        );
     for (const u of fixes.usuals ?? [])
       await db.runAsync('INSERT OR IGNORE INTO usual (id, name, items, created_at) VALUES (?, ?, ?, ?)', u.id, u.name, JSON.stringify(u.items), new Date().toISOString());
     for (const [k, v] of Object.entries(fixes.meta ?? {})) await setMeta(db, k, v);
