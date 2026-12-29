@@ -223,6 +223,34 @@ test('removing a set closes the gap; a forgotten session ends at its last set', 
   assert.equal((await db.getFirstAsync('SELECT finished_at AS f FROM workout')).f, stamp(1, '18:02:00'));
 });
 
+test('Start starts the clock; open sessions are resumed, closed or dropped', async () => {
+  const db = await phone();
+  const all = () => db.getAllAsync('SELECT * FROM workout ORDER BY started_at');
+  const at = (h, m = 0) => new Date(`${food.today()}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`);
+  const key = prog.SESSION_ORDER?.[0] ?? Object.keys(prog.SESSIONS)[0];
+  const other = Object.keys(prog.SESSIONS).find((k) => k !== key);
+  await session.savePlan(db, key, { order: prog.SESSIONS[key].slots.map((_, i) => i), names: { 0: 'Pec Deck' } });
+  const a = await sets.startWorkout(db, key, 1, at(10));
+  assert.deepEqual([a.started_at.slice(11), a.finished_at], ['10:00:00', null]);
+  assert.equal(await meta.getMeta(db, `swap:${a.id}:0`), 'Pec Deck');
+  assert.equal((await sets.startWorkout(db, key, 1, at(10, 20))).id, a.id); // pressed again: same workout, same clock
+  const b = await sets.startWorkout(db, other, 1, at(10, 30)); // wrong one first, nothing logged: gone
+  assert.deepEqual((await all()).map((w) => w.id), [b.id]);
+  assert.deepEqual(await meta.deletedIds(db, 'workout_deleted'), [a.id]);
+  await addSet(db, b.id, 0, { at: `${food.today()}T11:15:00` });
+  const c = await sets.startWorkout(db, key, 1, at(12)); // recent one with sets stays open
+  assert.equal((await all()).filter((w) => !w.finished_at).length, 2);
+  await sets.finishWorkout(db, c.id, at(13));
+  await sets.startWorkout(db, key, 1, at(18)); // forgotten: ended at its last set
+  assert.equal((await all()).find((w) => w.id === b.id).finished_at.slice(11), '11:15:00');
+  const w = (await all()).find((x) => x.id === b.id);
+  assert.equal(await sets.setWorkoutTimes(db, w, '10:15', '11:20'), true);
+  assert.equal(await sets.setWorkoutTimes(db, w, '11:20', '10:15'), false);
+  assert.equal(await sets.setWorkoutTimes(db, w, '23:30', '00:40'), true);
+  const late = (await all()).find((x) => x.id === b.id);
+  assert.equal(sets.minutesBetween(late.started_at, late.finished_at), 70);
+});
+
 test('the notification follows the order chosen in the plan', async () => {
   const db = await phone();
   const key = Object.keys(prog.SESSIONS)[0];

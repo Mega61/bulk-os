@@ -8,6 +8,7 @@ import { BLOCK, SESSIONS, sessionName, WEEKDAY_SESSION, WEEKS, type SessionKey }
 import { CARDIO, cardioLabel, type CardioKind } from '@/domain/cardio';
 import { fmtDay, fmtDayLong } from '@/ui/format';
 import type { CardioRow, WorkoutRow } from '@/store/db';
+import { minutesBetween } from '@/store/sets';
 import { syncAll } from '@/store/sync';
 import { CardioSheet } from '@/ui/CardioSheet';
 import { Button, Card, Icon, SectionHeader } from '@/ui/kit';
@@ -117,7 +118,7 @@ export default function Train() {
                 {sessionName(w.session_key)} · week {w.block_week}
               </Text>
               <Text style={T.caption}>
-                {fmtDayLong(w.started_at)} · {w.sets} sets
+                {fmtDayLong(w.started_at)} · {w.sets} sets · {minutesBetween(w.started_at, w.finished_at!)} min
               </Text>
             </View>
             <Icon name="chevron-right" color={C.faint} />

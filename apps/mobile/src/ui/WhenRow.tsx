@@ -30,6 +30,30 @@ export function DayStepper({ day, onChange, big }: { day: string; onChange: (day
   );
 }
 
+/** One editable time, saved when the typing ends. `onChange` returns false to refuse it. */
+export function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (time: string) => Promise<boolean> }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={T.caption}>{label}</Text>
+      <TextInput
+        style={[styles.time, styles.field, text !== null && !parseTime(text) && { color: C.warn }]}
+        value={text ?? value}
+        onChangeText={setText}
+        onBlur={async () => {
+          const t = text !== null ? parseTime(text) : null;
+          if (t && t !== value) await onChange(t);
+          setText(null);
+        }}
+        keyboardType="numbers-and-punctuation"
+        maxLength={5}
+        selectTextOnFocus
+        accessibilityLabel={`${label} time`}
+      />
+    </View>
+  );
+}
+
 /** When something happened: day and time of a "YYYY-MM-DDTHH:MM:SS" stamp, both editable. */
 export function WhenRow({ value, onChange, highlight }: { value: string; onChange: (stamp: string) => void; highlight?: boolean }) {
   const day = value.slice(0, 10);
@@ -70,5 +94,6 @@ const styles = StyleSheet.create({
   day: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
   btn: { width: 48, height: 52, alignItems: 'center', justifyContent: 'center' },
   sep: { width: 1, height: 28, backgroundColor: C.line },
+  field: { width: '100%', marginHorizontal: 0, marginTop: 4, borderRadius: R.md, backgroundColor: C.surface2 },
   time: { width: 92, minHeight: 52, textAlign: 'center', color: C.text, fontFamily: F.display, fontSize: 20, padding: 0, marginHorizontal: S.xs, fontVariant: ['tabular-nums'] },
 });

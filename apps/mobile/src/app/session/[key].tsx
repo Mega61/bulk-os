@@ -13,11 +13,12 @@ import { PRIMARY, SESSIONS, sessionName, type SessionKey, type Slot } from '@/do
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
 import { getMeta, setMeta } from '@/store/meta';
 import { plannedCardio } from '@/store/cardioPlan';
-import { newId, type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
+import { type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
 import { setCurrentGear, skipWarmup, warmupSkipped } from '@/store/gear';
 import { exerciseContext, type ExerciseContext } from '@/store/history';
 import { currentMachine, setCurrentMachine } from '@/store/machines';
-import { deleteWorkout, finishWorkout, removeSet, updateSet } from '@/store/sets';
+import { deleteWorkout, finishWorkout, minutesBetween, removeSet, startWorkout, updateSet } from '@/store/sets';
+import { trainingToday } from '@/store/food';
 import { syncAll } from '@/store/sync';
 import { clearPlan, defaultPlan, loadPlan, savePlan } from '@/store/sessionPlan';
 import { loadUnits, saveUnit } from '@/store/units';
@@ -29,6 +30,16 @@ import { Button, Chip, Icon, ProgressBar, RirPicker, Stepper, Tally, useConfirm 
 import { CardioSheet } from '@/ui/CardioSheet';
 import { SetEditSheet, type SetEdit } from '@/ui/SetEditSheet';
 import { C, F, R, S, T } from '@/ui/theme';
+
+/** " · 23 min", counting from Start. */
+function Elapsed({ since }: { since: string }) {
+  const [now, setNow] = useState(() => localStamp());
+  useEffect(() => {
+    const t = setInterval(() => setNow(localStamp()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return <> · {Date.parse(now) - Date.parse(since) < 60_000 ? 0 : minutesBetween(since, now)} min</>;
+}
 
 const hardOnly = (l: SetRow[]) => l.filter((s) => s.kind !== 'warmup');
 
@@ -63,11 +74,12 @@ function OldSession({ sessionKey }: { sessionKey: string }) {
 function Session() {
   useKeepAwake();
   const db = useSQLiteContext();
-  const { key, logPlanned } = useLocalSearchParams<{ key: SessionKey; logPlanned?: string }>();
+  const { key, logPlanned, start } = useLocalSearchParams<{ key: SessionKey; logPlanned?: string; start?: string }>();
   const session = SESSIONS[key];
   const week = blockWeek();
 
   const [workoutId, setWorkoutId] = useState<string | null>(null);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [sets, setSets] = useState<SetRow[]>([]);
   const [order, setOrder] = useState<number[]>(() => defaultPlan(key).order);
@@ -102,13 +114,19 @@ function Session() {
       const plan = await loadPlan(db, key);
       setUnits(await loadUnits(db));
       setOrder(plan.order);
-      const open = await db.getFirstAsync<WorkoutRow>(
+      let open = await db.getFirstAsync<WorkoutRow>(
         'SELECT * FROM workout WHERE session_key = ? AND finished_at IS NULL ORDER BY started_at DESC',
         key,
       );
+      // "Start" on the widget. An old link opened again after finishing must not start a second one.
+      if (!open && start && !(await trainingToday(db)).trained) {
+        open = await startWorkout(db, key, week);
+        refreshSurfaces(db).catch(() => {});
+      }
       let rows: SetRow[] = [];
       if (open) {
         setWorkoutId(open.id);
+        setStartedAt(open.started_at);
         rows = await db.getAllAsync<SetRow>('SELECT * FROM workout_set WHERE workout_id = ? ORDER BY slot_index, set_index', open.id);
         setSets(rows);
         const skips = await Promise.all(session.slots.map((_, i) => warmupSkipped(db, open.id, i)));
@@ -126,15 +144,12 @@ function Session() {
       if (open && until > Date.now()) setRest({ until, total: Math.round((until - Date.now()) / 1000) });
       setLoaded(true);
     })();
-  }, [db, key, session.slots, session.cardio]);
+  }, [db, key, session.slots, session.cardio, start, week]);
 
   const ensureWorkout = async () => {
     if (workoutId) return workoutId;
-    const id = newId();
-    await db.runAsync('INSERT INTO workout (id, session_key, block_week, started_at) VALUES (?, ?, ?, ?)', id, key, week, localStamp());
-    for (let i = 0; i < names.length; i++) {
-      if (names[i] !== session.slots[i].exercise) await setMeta(db, `swap:${id}:${i}`, names[i]);
-    }
+    const { id, started_at } = await startWorkout(db, key, week);
+    setStartedAt(started_at);
     setWorkoutId(id);
     return id;
   };
@@ -337,7 +352,16 @@ function Session() {
     router.replace(`/summary/${workoutId}`);
   };
 
+  const discard = async () => {
+    if (workoutId) await deleteWorkout(db, workoutId);
+    await refreshSurfaces(db);
+    syncAll(db).catch(() => {});
+    router.replace('/');
+  };
+
   const confirmFinish = () => {
+    if (!sets.length && !cardio.length)
+      return confirm({ title: 'Nothing logged yet', body: 'Leave without saving this workout?', confirm: 'Discard workout', cancel: 'Keep training', destructive: true, onConfirm: discard });
     const left = totalTarget - hardOnly(sets).length;
     if (left <= 0) return finish();
     confirm({
@@ -362,6 +386,7 @@ function Session() {
         <View style={styles.headerRow}>
           <Text style={T.label}>
             <Text style={{ color: C.text, fontFamily: F.display, fontSize: 18 }}>{hardOnly(sets).length}</Text> / {totalTarget} sets
+            {startedAt ? <Elapsed since={startedAt} /> : null}
           </Text>
           <View style={styles.headerRight}>
             {rest ? <RestPill rest={rest} onSkip={skipRest} /> : <Text style={T.label}>{allDone ? 'All sets done' : restOn ? 'Ready' : 'Timer off'}</Text>}

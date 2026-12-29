@@ -10,7 +10,7 @@ import { BLOCK, SESSIONS, sessionName } from '@/domain/program';
 import { showKg } from '@/domain/units';
 import type { CardioRow, SetRow, WorkoutRow } from '@/store/db';
 import { recentSessions } from '@/store/history';
-import { deleteWorkout, removeSet, updateSet } from '@/store/sets';
+import { deleteWorkout, minutesBetween, removeSet, setWorkoutTimes, updateSet } from '@/store/sets';
 import { syncAll } from '@/store/sync';
 import { CardioSheet } from '@/ui/CardioSheet';
 import { CARDIO, type CardioKind } from '@/domain/cardio';
@@ -18,14 +18,11 @@ import { fmtDayLong } from '@/ui/format';
 import { Button, Card, Icon, Tally, useConfirm } from '@/ui/kit';
 import { SetEditSheet } from '@/ui/SetEditSheet';
 import { C, R, S, T } from '@/ui/theme';
+import { TimeField } from '@/ui/WhenRow';
 
 type Line = { slot: number; exercise: string; sets: SetRow[]; target: number; best: number; prev: number | null };
 
 const hard = (l: SetRow[]) => l.filter((s) => s.kind !== 'warmup');
-
-function minutesBetween(a: string, b: string) {
-  return Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 60000));
-}
 
 export default function Summary() {
   const db = useSQLiteContext();
@@ -37,6 +34,7 @@ export default function Summary() {
   const [cardioEdit, setCardioEdit] = useState<CardioRow | null>(null);
   const { sheet, confirm } = useConfirm();
   const [rev, setRev] = useState(0);
+  const [badTime, setBadTime] = useState(false);
   const reload = () => setRev((r) => r + 1);
 
   useEffect(() => {
@@ -73,6 +71,17 @@ export default function Summary() {
   const planned = lines.reduce((n, l) => n + l.target, 0);
   const volume = lines.reduce((v, l) => v + hard(l.sets).reduce((a, s) => a + s.weight_kg * s.reps, 0), 0);
   const minutes = w.finished_at ? minutesBetween(w.started_at, w.finished_at) : null;
+  const firstSet = lines.flatMap((l) => l.sets.map((s) => s.created_at)).sort()[0];
+  const lead = firstSet && firstSet > w.started_at ? minutesBetween(w.started_at, firstSet) : 0;
+  const setTimes = async (start: string, end: string) => {
+    const ok = await setWorkoutTimes(db, w, start, end);
+    setBadTime(!ok);
+    if (ok) {
+      reload();
+      syncAll(db).catch(() => {});
+    }
+    return ok;
+  };
   const ups = lines.filter((l) => l.sets.length && l.prev !== null && l.best > l.prev * 1.005).length;
 
   return (
@@ -84,6 +93,19 @@ export default function Summary() {
           {fmtDayLong(w.started_at)}
           {minutes ? ` · ${minutes} min` : ''} · {Math.round(volume).toLocaleString('en-US')} kg moved
         </Text>
+        {w.finished_at ? (
+          <>
+            <View style={styles.times}>
+              <TimeField label="Started" value={w.started_at.slice(11, 16)} onChange={(t) => setTimes(t, w.finished_at!.slice(11, 16))} />
+              <TimeField label="Finished" value={w.finished_at.slice(11, 16)} onChange={(t) => setTimes(w.started_at.slice(11, 16), t)} />
+            </View>
+            {badTime ? (
+              <Text style={[T.caption, { color: C.warn, marginTop: S.xs }]}>That would make it longer than 6 hours. Not changed.</Text>
+            ) : lead > 1 ? (
+              <Text style={[T.caption, { marginTop: S.xs }]}>First set after {lead} min</Text>
+            ) : null}
+          </>
+        ) : null}
         {ups > 0 ? (
           <View style={styles.banner}>
             <Icon name="trending-up" color={C.done} />
@@ -206,6 +228,7 @@ export default function Summary() {
 
 const styles = StyleSheet.create({
   page: { padding: S.lg, paddingBottom: S.xxl },
+  times: { flexDirection: 'row', gap: S.sm, marginTop: S.md },
   setWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 },
   setChip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: S.sm, borderRadius: R.sm, backgroundColor: C.surface2 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: S.md },
