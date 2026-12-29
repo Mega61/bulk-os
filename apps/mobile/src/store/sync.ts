@@ -7,6 +7,7 @@ import { deletedIds, forgetDeleted, getMeta, setMeta } from './meta';
 import { downloadPhotos, notifyPhotos } from './photos';
 import { apiToken } from './profile';
 import { flushPantry } from './recipes';
+import { syncShares } from './shares';
 import { syncWeighIns } from './weights';
 
 // Everything the phone logs goes to the server from here. Each part runs on its own and remembers when it
@@ -73,6 +74,7 @@ async function runOnce(db: SQLiteDatabase) {
       const failed = await pushFood(db);
       pulled += await pullFood(db);
       await flushPantry(db);
+      await syncShares(db);
       rejected(failed);
     });
     await part('weight', () => syncWeighIns(db));

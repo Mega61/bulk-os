@@ -60,6 +60,8 @@ export function MealSheet({
   onSave,
   onReread,
   onUsual,
+  shareWith = [],
+  onShare,
   onDelete,
   onClose,
 }: {
@@ -70,6 +72,8 @@ export function MealSheet({
   onSave: (m: MealDraft) => void;
   onReread?: (m: MealDraft, hint: string) => void; // photo meals: read the picture again with a hint
   onUsual?: (items: Item[]) => void; // keep it as a one-tap meal
+  shareWith?: { id: string; name: string }[]; // who else may have eaten it
+  onShare?: (m: MealDraft, to: string) => void;
   onDelete?: () => void;
   onClose: () => void;
 }) {
@@ -81,6 +85,7 @@ export function MealSheet({
   const photo = !!draft.photo_uri && !!onReread;
   const [hint, setHint] = useState(photo ? (draft.note ?? '') : '');
   const [kept, setKept] = useState(false);
+  const [sent, setSent] = useState<string[]>([]);
   const t = totals(items);
   const current = { ...draft, note: photo ? hint.trim() || null : draft.note, slot, eaten_at: at, items: items.filter((i) => i.grams > 0) };
 
@@ -197,6 +202,22 @@ export function MealSheet({
             }}
           />
         ) : null}
+        {onShare && current.items.length
+          ? shareWith.map((p) => (
+              <Button
+                key={p.id}
+                label={sent.includes(p.id) ? `Sent to ${p.name}` : `${p.name} ate this too`}
+                kind="text"
+                icon={sent.includes(p.id) ? 'check' : 'account-plus-outline'}
+                disabled={sent.includes(p.id)}
+                style={{ marginTop: S.sm }}
+                onPress={() => {
+                  setSent([...sent, p.id]);
+                  onShare(current, p.id);
+                }}
+              />
+            ))
+          : null}
         {onDelete ? <Button label="Delete meal" kind="text" icon="delete-outline" style={{ marginTop: S.sm }} onPress={onDelete} /> : null}
       </ScrollView>
       {picking !== null ? <FoodPicker onPick={pick} onClose={() => setPicking(null)} /> : null}

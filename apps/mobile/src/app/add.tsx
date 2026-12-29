@@ -31,6 +31,7 @@ import {
 } from '@/domain/food';
 import { catalog, deleteFood, localStamp, recentMeals, quickFood, saveMeal, today, trainingToday, type Meal } from '@/store/food';
 import { refreshPantry, saveIngredient } from '@/store/recipes';
+import { sharedUsuals } from '@/store/shares';
 import { syncAll } from '@/store/sync';
 import { deleteUsual, loadUsuals, saveUsual, usualTitle, type Usual } from '@/store/usuals';
 import { refreshSurfaces, scheduleMealReminders } from '@/surfaces/notify';
@@ -75,6 +76,7 @@ export default function AddFood() {
   const [recent, setRecent] = useState<Meal[]>([]);
   const [plate, setPlate] = useState<Item[]>([]);
   const [usuals, setUsuals] = useState<Usual[]>([]);
+  const [theirs, setTheirs] = useState<(Usual & { from: string })[]>([]);
   const [estimating, setEstimating] = useState(false);
   const [form, setForm] = useState<{ food: Partial<CatalogFood>; add: boolean; error?: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -82,15 +84,24 @@ export default function AddFood() {
   const search = useRef<ComponentRef<typeof TextInput>>(null);
 
   const load = useCallback(() => catalog(db).then((fresh) => setFoods((was) => keepOrder(was, fresh))), [db]);
+  const showUsuals = useCallback(
+    () =>
+      loadUsuals(db).then(async (mine) => {
+        const shared = await sharedUsuals(db, mine);
+        setUsuals(mine);
+        setTheirs(shared);
+      }),
+    [db],
+  );
   const day = (when ?? today()).slice(0, 10);
 
   useEffect(() => {
     load();
     recentMeals(db).then(setRecent);
-    loadUsuals(db).then(setUsuals);
+    showUsuals();
     // What the other phone added; the cached list is already on screen.
     refreshPantry(db).then(load, () => {});
-  }, [db, load]);
+  }, [db, load, showUsuals]);
   useEffect(() => {
     trainingToday(db, day).then(setTraining);
   }, [db, day]);
@@ -124,9 +135,9 @@ export default function AddFood() {
     if (tab === 'foods') {
       if (!foods) return [];
       const row = (food: CatalogFood): Row => ({ kind: 'food', key: `f:${fold(food.name)}`, food });
-      const mine: Row[] = usuals
+      const mine: Row[] = [...usuals.map((u) => ({ ...u, from: '' })), ...theirs]
         .filter((u) => hit(`${u.name} ${u.items.map((i) => i.name).join(' ')}`))
-        .map((u) => ({ kind: 'meal', key: `u:${u.id}`, title: usualTitle(u), sub: sums(u.items), items: u.items }));
+        .map((u) => ({ kind: 'meal', key: `u:${u.from}:${u.id}`, title: usualTitle(u), sub: `${u.from ? `${u.from}'s · ` : ''}${sums(u.items)}`, items: u.items }));
       const found = searchFoods(foods, q).map(row);
       const top: Row[] = mine.length ? [{ kind: 'head', key: 'h:usuals', title: 'Usuals' }, ...mine] : [];
       if (found.length) return top.length ? [...top, { kind: 'head', key: 'h:foods', title: 'Foods' }, ...found] : found;
@@ -145,7 +156,7 @@ export default function AddFood() {
       ...(again.length ? [{ kind: 'head', key: 'h:again', title: 'Again' } as Row, ...again] : []),
       ...(plan.length ? [{ kind: 'head', key: 'h:plan', title: 'From the plan' } as Row, ...plan] : []),
     ];
-  }, [tab, plate, foods, q, recent, slot, usuals]);
+  }, [tab, plate, foods, q, recent, slot, usuals, theirs]);
 
   const toggle = (items: Item[]) => {
     Haptics.selectionAsync().catch(() => {});
@@ -191,7 +202,7 @@ export default function AddFood() {
     if (usual && sameGrams) await deleteUsual(db, usual.id);
     else await saveUsual(db, ready, usual?.name);
     Haptics.selectionAsync().catch(() => {});
-    setUsuals(await loadUsuals(db));
+    await showUsuals();
     syncAll(db).catch(() => {});
   };
   const log = async () => {
@@ -205,6 +216,9 @@ export default function AddFood() {
       setSaving(false);
       throw e;
     }
+    // Someone else's usual with your own grams: from now on it opens with yours.
+    const shared = usual ? undefined : theirs.find((u) => mealKey(u.items) === mealKey(ready));
+    if (shared && ready.some((i) => onPlate(shared.items, i.name)?.grams !== i.grams)) await saveUsual(db, ready, shared.name).catch(() => {});
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     disablePrevention();
     router.dismissTo({ pathname: '/food', params: { day: eaten_at.slice(0, 10), at: id } });

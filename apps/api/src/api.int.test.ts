@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
+import pg from 'pg';
+
 const DB = process.env.TEST_DATABASE_URL;
 const PORT = 18787;
 let proc: ChildProcess;
@@ -21,6 +23,14 @@ async function call(method: string, url: string, body?: unknown, token = 'tj') {
 }
 const set = (o: object) => ({ workout_id: 'w1', slot_index: 0, exercise: 'Hack Squat', set_index: 0, weight_kg: 60, reps: 8, rir: 2, created_at: '2026-12-22T18:00:00', ...o });
 const wk = (o: object = {}) => ({ id: 'w1', session_key: 'legs', block_week: 2, started_at: '2026-12-22T18:00:00', finished_at: null, ...o });
+
+/** The second person of the house, as set up by hand on the real server. */
+async function second() {
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  await db.query("INSERT INTO person (id, name, goal, kcal, protein_g_per_kg, fat_g, rate_min_kg, rate_max_kg) VALUES ('maria', 'Maria', 'lose', 1600, 2, 50, -0.4, -0.15) ON CONFLICT (id) DO NOTHING");
+  await db.end();
+}
 
 test('api', { skip: !DB }, async (t) => {
   before(async () => {
@@ -77,6 +87,30 @@ test('api', { skip: !DB }, async (t) => {
     await call('POST', '/v1/sync/food', { foods: [], meals: [], items: [], deleted_foods: [g.foods[0].client_id], deleted_meals: ['m1'] });
     const e = (await call('GET', '/v1/food')).body;
     assert.deepEqual([e.foods.length, e.meals.length, e.items.length], [0, 0, 0]);
+  });
+
+  await t.test('a shared meal waits for the other person, who alone can answer it', async () => {
+    const item = { name: 'Arroz', grams: 150, kcal: 130, protein_g: 2.7, carbs_g: 28, fat_g: 0.3 };
+    const share = { id: 'm9:maria', to: 'maria', eaten_at: '2026-12-22T13:05:00', slot: 'lunch', items: [item] };
+    await second();
+    assert.equal((await call('POST', '/v1/shares', share)).status, 200);
+    await call('POST', '/v1/shares', { ...share, slot: 'dinner' }); // sent again: one, updated
+    assert.equal((await call('POST', '/v1/shares', { ...share, id: 'x', to: 'juan' })).status, 400);
+    assert.equal((await call('POST', '/v1/shares', { ...share, id: 'x', to: 'nobody' })).status, 404);
+    const theirs = (await call('GET', '/v1/shares', undefined, 'tm')).body;
+    assert.deepEqual(theirs.meals.map((m: any) => [m.from, m.eaten_at, m.slot, m.items[0].grams]), [['Juan', '2026-12-22T13:05:00', 'dinner', 150]]);
+    assert.equal((await call('GET', '/v1/food', undefined, 'tm')).body.meals.length, 0); // nothing counted yet
+    await call('POST', '/v1/shares/answer', { id: share.id, status: 'declined' }); // the sender can't answer
+    assert.equal((await call('GET', '/v1/shares', undefined, 'tm')).body.meals.length, 1);
+    await call('POST', '/v1/shares/answer', { id: share.id, status: 'accepted' }, 'tm');
+    await call('POST', '/v1/shares', share); // answered: stays answered
+    assert.equal((await call('GET', '/v1/shares', undefined, 'tm')).body.meals.length, 0);
+    const usual = { id: 'u1', name: 'Yogurt', items: [item], created_at: '2026-12-22T15:00:00.000Z' };
+    await call('POST', '/v1/sync/food', { foods: [], meals: [], items: [], usuals: [usual] });
+    assert.deepEqual((await call('GET', '/v1/shares', undefined, 'tm')).body.usuals.map((u: any) => [u.from, u.name]), [['Juan', 'Yogurt']]);
+    assert.equal((await call('GET', '/v1/shares')).body.usuals.length, 0);
+    const pr = (await call('GET', '/v1/progress?planned=5')).body;
+    assert.ok(pr.verdict.title && pr.todos.length && Array.isArray(pr.rows));
   });
 
   await t.test('manual weigh-ins: retry-safe, removable, own data only', async () => {

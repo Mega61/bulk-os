@@ -11,6 +11,7 @@ import { GEAR, gearList, gearName, toggleGear } from '@/domain/gear';
 import { COUNT, loadIn, oddJump } from '@/domain/loads';
 import { PRIMARY, SESSIONS, sessionName, type SessionKey, type Slot } from '@/domain/program';
 import { showKg, stepFor, toKg, type Unit } from '@/domain/units';
+import { useDistUnit } from '@/store/distUnit';
 import { getMeta, setMeta } from '@/store/meta';
 import { plannedCardio } from '@/store/cardioPlan';
 import { type CardioRow, type SetRow, type WorkoutRow } from '@/store/db';
@@ -72,6 +73,7 @@ function OldSession({ sessionKey }: { sessionKey: string }) {
 }
 
 function Session() {
+  const dist = useDistUnit();
   useKeepAwake();
   const db = useSQLiteContext();
   const { key, logPlanned, start } = useLocalSearchParams<{ key: SessionKey; logPlanned?: string; start?: string }>();
@@ -494,7 +496,7 @@ function Session() {
         {extraCardio.map((c) => (
           <Pressable key={c.id} style={styles.cardioRow} onPress={() => setCardioEdit(c)} accessibilityHint="Edit">
             <Icon name={(CARDIO[c.kind as CardioKind] ?? CARDIO.other).icon as never} size={20} color={C.muted} />
-            <Text style={[T.body, { flex: 1 }]}>{cardioLabel(c)}</Text>
+            <Text style={[T.body, { flex: 1 }]}>{cardioLabel(c, dist)}</Text>
             <Text style={T.label}>{whenOf(c.notes) === 'before' ? 'Before' : whenOf(c.notes) === 'after' ? 'After' : ''}</Text>
           </Pressable>
         ))}
@@ -549,6 +551,7 @@ function CardioBlock({
   onLog: () => void;
   onEdit: () => void;
 }) {
+  const dist = useDistUnit();
   const icon = (CARDIO[(done?.kind ?? plan.kind) as CardioKind] ?? CARDIO.other).icon as never;
   return (
     <Pressable
@@ -561,7 +564,7 @@ function CardioBlock({
           {when === 'before' ? 'Before lifting' : 'After lifting'}
           {plan.note ? ` · ${plan.note}` : ''}
         </Text>
-        <Text style={T.bodyStrong}>{done ? cardioLabel(done) : planLabel(plan)}</Text>
+        <Text style={T.bodyStrong}>{done ? cardioLabel(done, dist) : planLabel(plan, dist)}</Text>
       </View>
       {done ? <Icon name="check-circle" size={26} color={C.done} /> : <Button label="Log" kind={now ? 'filled' : 'tonal'} onPress={onLog} />}
     </Pressable>

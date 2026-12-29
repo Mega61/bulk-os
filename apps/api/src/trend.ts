@@ -40,13 +40,24 @@ export function ema(points: Point[], alpha = 0.1): (Point & { trend: number })[]
  * first-to-last difference isn't a rate).
  */
 export function weeklyRate(series: Point[], days = 28): number | null {
+  return fit(series, days)?.rate ?? null;
+}
+
+export type Fit = { rate: number; margin: number; since: string; days: number; points: number };
+/** The same line with how sure it is: the real rate is very likely within rate ± margin. */
+export function fit(series: Point[], days = 28): Fit | null {
   const last = series.at(-1);
   if (!last) return null;
   const end = Date.parse(last.day);
-  const pts = series.map((p) => ({ x: (Date.parse(p.day) - end) / DAY, y: p.weight })).filter((p) => p.x >= -days);
+  const pts = series.map((p) => ({ day: p.day, x: (Date.parse(p.day) - end) / DAY, y: p.weight })).filter((p) => p.x >= -days);
   if (pts.length < 6 || -pts[0].x < 13) return null;
   const mx = pts.reduce((n, p) => n + p.x, 0) / pts.length;
   const my = pts.reduce((n, p) => n + p.y, 0) / pts.length;
-  const slope = pts.reduce((n, p) => n + (p.x - mx) * (p.y - my), 0) / pts.reduce((n, p) => n + (p.x - mx) ** 2, 0);
-  return Math.round(slope * 7 * 100) / 100;
+  const sxx = pts.reduce((n, p) => n + (p.x - mx) ** 2, 0);
+  const slope = pts.reduce((n, p) => n + (p.x - mx) * (p.y - my), 0) / sxx;
+  const left = pts.reduce((n, p) => n + (p.y - my - slope * (p.x - mx)) ** 2, 0);
+  const df = pts.length - 2;
+  const margin = (1.96 + 3 / df) * Math.sqrt(left / df / sxx) * 7;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return { rate: r2(slope * 7), margin: r2(margin), since: pts[0].day, days: -pts[0].x, points: pts.length };
 }
