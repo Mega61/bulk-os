@@ -12,7 +12,9 @@ import { plannedCardio } from '@/store/cardioPlan';
 import { exerciseContext, type ExerciseContext } from '@/store/history';
 import { setCurrentMachine } from '@/store/machines';
 import { defaultPlan, loadPlan, savePlan, type SessionPlan } from '@/store/sessionPlan';
+import { startWorkout } from '@/store/sets';
 import { loadUnits, saveUnit } from '@/store/units';
+import { refreshSurfaces } from '@/surfaces/notify';
 import { ExerciseThumb } from '@/ui/Demo';
 import { ExerciseSheet } from '@/ui/ExerciseSheet';
 import { Button, Chip, Icon } from '@/ui/kit';
@@ -32,6 +34,7 @@ function Preview() {
   const session = SESSIONS[key];
   const week = blockWeek();
   const [plan, setPlan] = useState<SessionPlan>(() => defaultPlan(key));
+  const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<number | null>(null);
   const [ctx, setCtx] = useState<Record<number, ExerciseContext>>({});
@@ -97,6 +100,18 @@ function Preview() {
     session.slots.map((s, i) => ({ exercise: nameOf(i), sets: targetFor(s, week).sets })),
     PRIMARY,
   );
+  // The workout starts here, not with the first thing logged, so its time is real.
+  const start = async () => {
+    setStarting(true);
+    try {
+      await startWorkout(db, key, week);
+    } catch (e) {
+      setStarting(false);
+      throw e;
+    }
+    router.replace(`/session/${key}`);
+    refreshSurfaces(db).catch(() => {});
+  };
   const changed = plan.order.some((v, i) => v !== i) || Object.keys(plan.names).length > 0;
 
   return (
@@ -164,7 +179,7 @@ function Preview() {
       </ScrollView>
 
       <View style={styles.dock}>
-        <Button label={`Start ${session.name}`} icon="play" size="lg" onPress={() => router.replace(`/session/${key}`)} />
+        <Button label={`Start ${session.name}`} icon="play" size="lg" disabled={starting} onPress={start} />
       </View>
 
       {menu !== null ? (

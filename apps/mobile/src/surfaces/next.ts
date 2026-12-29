@@ -157,6 +157,6 @@ export async function snapshot(db: SQLiteDatabase, now = new Date()): Promise<Sn
     progress: protein,
     url: `bulkos://preview/${key}`,
     action: `▶  Start ${s.name.toLowerCase()}`,
-    actionUrl: `bulkos://session/${key}`,
+    actionUrl: `bulkos://session/${key}?start=1`,
   };
 }
