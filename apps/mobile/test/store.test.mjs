@@ -368,6 +368,19 @@ test('one-off corrections change only the exact sets, once', async () => {
   assert.equal((await db.getFirstAsync('SELECT unit FROM workout_set WHERE set_index = 1')).unit, 'kg');
 });
 
+test('a food logged with wrong numbers is corrected, others stay', async () => {
+  const db = await phone();
+  await workout(db, 'w');
+  const egg = (kcal, name = 'Huevo') => ({ ...item(name, 50), kcal });
+  await food.saveMeal(db, meal({ items: [egg(55), egg(148), egg(55, 'Clara')] }));
+  const f = { id: 'egg', person: 'juan', sets: [], foods: [{ name: 'Huevo', kcal: 55, to: { kcal: 143, protein_g: 12.6, carbs_g: 0.7, fat_g: 9.5 } }] };
+  await fixes.applyFixes(db, 'maria', f);
+  assert.equal((await food.mealsOn(db))[0].items[0].kcal, 55);
+  await fixes.applyFixes(db, 'juan', f);
+  const [m] = await food.mealsOn(db);
+  assert.deepEqual(m.items.map((i) => [i.kcal, i.grams]), [[143, 50], [148, 50], [55, 50]]);
+});
+
 test('block end, next block, split sleep, times', () => {
   const [y, m, d] = prog.BLOCK.start.split('-').map(Number);
   assert.equal(plan.blockOver(new Date(y, m - 1, d + prog.BLOCK.weeks * 7 - 1, 23)), false);
