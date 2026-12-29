@@ -13,8 +13,8 @@ process.env.EXPO_PUBLIC_PEOPLE = 'juan:Juan:tj,maria:Maria:tm';
 
 const { openDb } = await import('./native.mjs');
 const S = (f) => import(`../src/${f}.ts`);
-const [dbm, meta, food, sets, sync, weights, photos, machines, history, profile, recipes, health, D, plan, prog, next, session, loads, gear, fixes] = await Promise.all(
-  ['store/db', 'store/meta', 'store/food', 'store/sets', 'store/sync', 'store/weights', 'store/photos', 'store/machines', 'store/history', 'store/profile', 'store/recipes', 'store/health', 'domain/food', 'domain/plan', 'domain/program', 'surfaces/next', 'store/sessionPlan', 'domain/loads', 'store/gear', 'store/fixes'].map(S),
+const [dbm, meta, food, sets, sync, weights, photos, machines, history, profile, recipes, health, D, plan, prog, next, session, loads, gear, fixes, usuals] = await Promise.all(
+  ['store/db', 'store/meta', 'store/food', 'store/sets', 'store/sync', 'store/weights', 'store/photos', 'store/machines', 'store/history', 'store/profile', 'store/recipes', 'store/health', 'domain/food', 'domain/plan', 'domain/program', 'surfaces/next', 'store/sessionPlan', 'domain/loads', 'store/gear', 'store/fixes', 'store/usuals'].map(S),
 );
 
 async function phone(person = 'juan') {
@@ -75,6 +75,48 @@ test('every food can be found, in either language', async () => {
   assert.ok(find('chicken').some((n) => n.startsWith('Chicken breast')));
   assert.ok(find('platano').length > 1);
   assert.equal(find('zzzz').length, 0);
+});
+
+test('foods without a label are found however they are typed', async () => {
+  const all = await food.catalog(await phone());
+  const first = (q) => (D.searchFoods(all, q)[0] ?? D.closestFoods(all, q)[0])?.name;
+  for (const [q, name] of [
+    ['green grapes', 'Grapes'], ['uvas verdes', 'Grapes'], ['fresh green grapes', 'Grapes'], ['jugo de mandarina', 'Mandarin juice'],
+    ['mandarin juice made from fruit pulp', 'Mandarin juice'], ['guayaba', 'Guava'], ['almendras', 'Almonds'], ['sandía', 'Watermelon'], ['bandeja paisa', 'Bandeja paisa'],
+    ['papa', 'Potato (boiled)'], ['empanada de carne', 'Empanada'], ['te', 'Tea'], ['pan', 'Bread'],
+  ]) assert.equal(first(q), name, q);
+  assert.deepEqual(D.closestFoods(all, 'zzzz qqqq'), []);
+  assert.deepEqual(D.closestFoods(all, 'de la'), []);
+  const names = D.STANDARD.map((f) => D.fold(f.name));
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(D.STANDARD.every((f) => D.plausible(f) && f.serving_g > 0));
+  assert.equal(D.plausible({ kcal: 1500, protein_g: 1, carbs_g: 1, fat_g: 1 }), false);
+});
+
+test('usuals: saved once, grams updated, offered after three times, never again after no', async () => {
+  const db = await phone();
+  const two = (g) => [item('Tortilla', g), item('Queso', 40)];
+  await food.saveMeal(db, meal({ items: two(60) }));
+  await food.saveMeal(db, meal({ items: two(60), eaten_at: stamp(3) }));
+  assert.equal(await usuals.usualIdea(db), null);
+  await food.saveMeal(db, meal({ items: two(55).reverse(), eaten_at: stamp(5) }));
+  for (let i = 0; i < 4; i++) await food.saveMeal(db, meal({ items: [item('Manzana')], eaten_at: stamp(i) })); // one food is already one tap
+  const idea = await usuals.usualIdea(db);
+  assert.deepEqual([idea.times, idea.items.length, idea.items.find((i) => i.name === 'Tortilla').grams], [3, 2, 60]);
+  await usuals.saveUsual(db, idea.items);
+  assert.equal(await usuals.usualIdea(db), null);
+  await usuals.saveUsual(db, two(80).reverse());
+  const [u, ...rest] = await usuals.loadUsuals(db);
+  assert.deepEqual([rest.length, u.items.find((i) => i.name === 'Tortilla').grams], [0, 80]);
+  await usuals.deleteUsual(db, u.id);
+  assert.equal((await usuals.usualIdea(db)).times, 3);
+  await usuals.declineUsual(db, idea.items);
+  assert.equal(await usuals.usualIdea(db), null);
+  await workout(db, 'w');
+  const f = { id: 'u', person: 'juan', sets: [], usuals: [{ id: 'a', name: 'Yogurt', items: two(1) }] };
+  await fixes.applyFixes(db, 'juan', f);
+  await fixes.applyFixes(db, 'juan', f);
+  assert.deepEqual((await usuals.loadUsuals(db)).map((x) => usuals.usualTitle(x)), ['Yogurt']);
 });
 
 test('saving a food twice updates it; recents come first with the last grams', async () => {
@@ -336,7 +378,8 @@ test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, asyn
     await addSet(old, 'w1', 1);
     await old.runAsync("INSERT INTO cardio (workout_id, kind, minutes, created_at) VALUES (NULL, 'treadmill', 20, ?)", stamp(1));
     await food.saveFood(old, { name: 'Arepa', kcal: 200, protein_g: 5, carbs_g: 40, fat_g: 2, serving_g: 90 }, 'label');
-    await food.saveMeal(old, meal({ eaten_at: stamp(1, '23:30:00') }));
+    await food.saveMeal(old, meal({ eaten_at: stamp(1, '23:30:00'), note: '2 tortillas' }));
+    await usuals.saveUsual(old, [item('Tortilla', 60), item('Queso', 40)]);
     const jpg = path.join(tmpdir(), `bulk-${process.pid}.jpg`);
     writeFileSync(jpg, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
     await photos.addPhoto(old, 'Hack Squat', 'Blue', `file://${jpg}`);
@@ -350,7 +393,8 @@ test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, asyn
       s: await db.getAllAsync('SELECT slot_index, exercise, set_index, weight_kg, reps, machine, kind, gear, created_at FROM workout_set ORDER BY set_index'),
       c: await db.getAllAsync('SELECT kind, minutes, created_at FROM cardio'),
       f: await db.getAllAsync('SELECT name, kcal, serving_g FROM food'),
-      m: await db.getAllAsync('SELECT id, eaten_at, slot FROM meal'),
+      m: await db.getAllAsync('SELECT id, eaten_at, slot, note FROM meal'),
+      u: await usuals.loadUsuals(db),
       i: await db.getAllAsync('SELECT name, grams, kcal FROM meal_item'),
     });
     assert.deepEqual(await dump(fresh), await dump(old));
@@ -368,12 +412,13 @@ test('sync with the real server', { skip: !process.env.TEST_DATABASE_URL }, asyn
     for (const m of await old.getAllAsync('SELECT id FROM meal')) await food.deleteMeal(old, m.id);
     const f = await old.getFirstAsync('SELECT id FROM food');
     await food.deleteFood(old, f.id);
+    await usuals.deleteUsual(old, (await usuals.loadUsuals(old))[0].id);
     await photos.deletePhoto(old, (await photos.photosFor(old, 'Hack Squat'))[0].id);
     await sets.deleteWorkout(old, 'w1');
     ok(await sync.syncAll(old));
     const fresh = await phone();
     ok(await sync.syncAll(fresh));
-    for (const x of ['meal', 'food', 'workout', 'exercise_photo']) assert.equal((await fresh.getAllAsync(`SELECT * FROM ${x}`)).length, 0, x);
+    for (const x of ['meal', 'food', 'usual', 'workout', 'exercise_photo']) assert.equal((await fresh.getAllAsync(`SELECT * FROM ${x}`)).length, 0, x);
   });
 
   await t.test('a photo moved to another machine moves on the server', async () => {

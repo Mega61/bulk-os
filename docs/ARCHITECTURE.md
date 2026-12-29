@@ -61,7 +61,8 @@ The research behind these choices is summarized in [decisions/](decisions/).
 
 - **Food side:**
   - `product`: packaged foods from label scans, with nutrients per 100 g and an optional barcode.
-  - `food_reference`: generic foods from the ICBF Colombian table, USDA and Open Food Facts.
+  - Foods without a label ship inside the app (`domain/food.ts` and the generated `domain/foodTable.ts`), so search works offline in English and Spanish. Values come from USDA SR Legacy; Colombian dishes USDA doesn't have are typical values entered by hand. Add foods in `apps/mobile/scripts/foods.txt` and run `build-foods.py`.
+  - `usual`: meals eaten often, with their grams, added in one tap. Per person.
   - `meal` → `meal_item`: grams, a product or reference id, the computed nutrients, and how confident the estimate is. The photo is attached to the meal.
 - **Weight:** `body_weight`: one row per reading, with its source (openScale, Zepp import or manual) and a flag for excluded readings.
 - **Training:**

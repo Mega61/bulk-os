@@ -167,6 +167,18 @@ export async function migrate(db: SQLiteDatabase) {
       COMMIT;
     `);
   }
+  if (v < 10) {
+    // usual: a meal eaten often, one tap to add. items: JSON of meal items with their grams.
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS usual (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        items TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      PRAGMA user_version = 10;
+    `);
+  }
 }
 
 /** SQL for the id the server knows a row by. */

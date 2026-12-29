@@ -8,7 +8,7 @@ export async function setMeta(db: SQLiteDatabase, key: string, value: string) {
 }
 
 /** Rows deleted here that the server still has. Sent with the next sync, then forgotten. */
-export type DeletedKey = 'workout_deleted' | 'cardio_deleted' | 'meal_deleted' | 'food_deleted' | 'photo_deleted' | 'weight_deleted';
+export type DeletedKey = 'workout_deleted' | 'cardio_deleted' | 'meal_deleted' | 'food_deleted' | 'usual_deleted' | 'photo_deleted' | 'weight_deleted';
 
 export async function deletedIds(db: SQLiteDatabase, key: DeletedKey): Promise<string[]> {
   return JSON.parse((await getMeta(db, key)) ?? '[]');
